@@ -215,6 +215,11 @@ function resetNewCampaignForm() {
   if (!form) return;
   form.reset();
   form.querySelector("input[name=title]")?.remove();
+  document.querySelector("#manualHookEditor")?.replaceChildren();
+  const manualHook = document.querySelector("#manualHookEditor"); if (manualHook) manualHook.value = "";
+  const hiddenHook = document.querySelector("#ambaHook"); if (hiddenHook) hiddenHook.value = "";
+  setHookPreview("");
+  ["#ambaSubtitle", "#ambaSummaryUrl", "#ambaHookUrl"].forEach((selector) => { const field = document.querySelector(selector); if (field) field.value = ""; });
   const status = document.querySelector("#ambaModuleStatus");
   if (status) status.textContent = "Checking AMBA connection...";
   const note = document.querySelector("#createAdventureNote");
