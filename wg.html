@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AMBA WG | An AMBA Adventure</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="layout.js"></script>
+  <script src="theme.js"></script>
+</head>
+<body>
+  <main>
+    <section class="page-hero">
+      <p class="eyebrow">Wanderer’s Guide</p>
+      <h1>Bring characters for the party pool</h1>
+      <p class="lede">WG is where player characters start. You can save up to six public WG characters here, and they will appear on the Signup page for the group to see. The GM sets how many characters from each player are considered for this run. Once the party is chosen, each player keeps one character in the party and removes their extras.</p>
+    </section>
+
+    <section class="band pcs-band">
+      <p class="eyebrow">Party</p>
+      <h2>PCs so far</h2>
+      <p class="form-note" id="pcsSlotNote"></p>
+      <div class="table-wrap pcs-table-wrap">
+        <table class="pcs-table">
+          <thead>
+            <tr>
+              <th>Hero</th>
+              <th>Name</th>
+              <th>A/B/C</th>
+              <th>Level</th>
+              <th>Player</th>
+            </tr>
+          </thead>
+          <tbody id="pcsTableBody"></tbody>
+        </table>
+      </div>
+      <p class="form-note" id="pcsEmpty">No PCs yet.</p>
+    </section>
+
+    <section class="doc login-required-panel">
+      <p>Log in on this site to save your public WG sheet links. You can add a few options, and we will choose a good party mix together before the warmup.</p>
+    </section>
+
+    <section class="doc logged-in-only">
+      <h2>Your character options</h2>
+      <p>You can save up to six WG character options here. Public characters use a sheet link; private characters use a saved WG JSON archive and show up to the group as Private character. The old WG UI and new WG UI use the same account and character data, so use whichever builder feels better.</p>
+      <p>Saved characters show up on the <a href="index.html">Signup</a> page. The GM can set how many characters per player are considered for the warmup. After the table picks the party, each player keeps the character they are playing and removes their other characters from the party list.</p>
+      <form id="wgSheetForm" class="sheet-link-form">
+        <label>Sheet link <input name="url" type="url" required placeholder="https://wgui.wandersguide.site/sheet/…"></label>
+        <input type="hidden" name="replaceUrl" value="">
+        <button class="button primary" type="submit">Save link</button>
+        <button class="button" type="button" id="wgSheetCancel" hidden>Cancel edit</button>
+      </form>
+      <p class="form-note" id="wgSheetNote"></p>
+      <ul class="file-list" id="wgSheetList"></ul>
+      <div class="private-character-panel">
+        <h3>I have a private character</h3>
+        <p class="form-note">If this character is staying private, upload its WG JSON first, then choose that saved file here. The party list will show it as Private character.</p>
+        <div id="privateCharacterChoices" class="private-character-choices"></div>
+        <p class="form-note" id="privateCharacterNote"></p>
+      </div>
+    </section>
+
+    <section class="doc">
+      <p>Old UI: <a href="https://amba.wandersguide.site/">amba.wandersguide.site</a>. New UI: <a href="https://wgui.wandersguide.site/">wgui.wandersguide.site</a>. Same WG account, same characters, two different ways to work with them. Players use WG for character sheets and the new combat view. AMBA stays mostly on the GM’s screen, unless someone is curious and the GM shares access.</p>
+
+      <h2>Have a character on Pathbuilder?</h2>
+      <p>Easy: bring it into WG with WG’s importer first. Once it is in WG, make it public and save the sheet link here. If you want to keep that character private, then export WG JSON and use <a href="upload.html">Uploads</a> instead.</p>
+      <ol>
+        <li>In <a href="https://pathbuilder2e.com/">Pathbuilder 2e</a>, open the character, use the menu, and choose <strong>Export JSON</strong>. Pathbuilder can give you a JSON ID, and you can also save the exported JSON file.</li>
+        <li>In the <strong>new</strong> UI, open <strong>Characters</strong> (<a href="https://wgui.wandersguide.site/">wgui.wandersguide.site</a>).</li>
+        <li>Open the import menu next to Create Character (upload icon). Choose <strong>Import from Pathbuilder</strong>.</li>
+        <li>Paste the JSON ID or upload the exported Pathbuilder JSON file. That creates a WG character on your account.</li>
+      </ol>
+      <p>Once the character is in WG, treat it like any other WG PC: turn on <strong>Public Character</strong> and save the public sheet link here. Bringing a few different character options is welcome; the GM will set how many are considered for the run. Use Uploads only for characters that are staying private.</p>
+
+      <h2>Public sheet links</h2>
+      <p>Turn on <strong>Public Character</strong> for any PC you want the group to consider. This part is required: the site uses the public sheet link to show your character on Signup, and the group needs to be able to open the sheet before choosing the party.</p>
+      <p>It works like a shareable Pathbuilder link: people with the link can view the sheet, but they are not editing your private character. The setting has the same name in both WG UIs; the clicks are just a little different.</p>
+      <ul>
+        <li><strong>Old UI:</strong> Open the character in the builder (<code>/builder/…</code>). Use the <strong>Home</strong> step (house icon, first stepper step). Open the <strong>Options</strong> tab (last of Books, Homebrew, Variant Rules, Options). Switch on <strong>Public Character</strong> (after Organized Play, before Voluntary Flaw).</li>
+        <li><strong>New UI:</strong> Open the character builder (sheet with <code>?view=builder</code>, or Characters → that PC). Stay on the <strong>Home</strong> step (not Builder). Open the <strong>Options</strong> tab. Switch on <strong>Public Character</strong>.</li>
+      </ul>
+      <p>Use old UI, new UI, or both for building. Just make sure the character is public before saving the sheet link here.</p>
+
+      <h2>Before the call</h2>
+      <p>Before the call, bring any WG characters you want considered, up to six. Make each one public and save the public sheet links here. More than one option is helpful, but everyone will only play one character once the party is chosen. If a character is staying private, export that one as WG JSON and put it on <a href="upload.html">Uploads</a>.</p>
+      <aside class="example">
+        <h3>Example</h3>
+        <p>Merry-Anchor builds a scout in old UI and a cleric in new UI, turns on Public Character on both (Home → Options), and saves both sheet links here. Their private backup character gets exported as WG JSON and dropped on Uploads.</p>
+      </aside>
+
+      <h2>When the group meets</h2>
+      <p>In Discord, we will look at the characters on Signup and pick a party that seems fun for the warmup. The GM controls how many characters from each player are in consideration. Once the party is picked, each player keeps one character in the party and removes their extras.</p>
+      <p>The GM imports selected public characters from their WG links, uses uploaded JSON for any private characters, creates the WG campaign, and shares the join key. Paste that key in the new WGUI so your character can appear on the Party bench for encounters.</p>
+
+      <h2>What the GM connects</h2>
+      <p>After the group chooses characters, the GM imports the selected public WG links into AMBA and downloads any private-character JSON files from <a href="upload.html">Uploads</a>. From there, the GM connects WG, creates the campaign, and shares the WG join key. Players use that key in the new WGUI; the GM keeps the API setup private.</p>
+      <aside class="example">
+        <h3>Example</h3>
+        <p>GM, still in AMBA: “Join key is in the pin. Paste it in WGUI. Once the party is chosen, keep the character you are playing and remove the extras from the party list.”</p>
+      </aside>
+
+      <h2>Combat and challenges</h2>
+      <p>On the call, we will use the new WGUI for combat and challenge screens. It may look a little different if you are used to the old builder, but the warmup only needs one round and one challenge moment. Enough to see where everything lives.</p>
+
+      <h2>If the bench is empty</h2>
+      <p>If joined characters do not show up on the Party bench right away, no panic. We will note what happened, keep going, and use <a href="owlbear.html">Owlbear</a> with manual tokens if needed. That is exactly the kind of thing the warmup is meant to uncover.</p>
+
+      <nav class="related">
+        <a href="https://wgui.wandersguide.site/">Open WGUI (players)</a>
+        <a href="upload.html">Uploads</a>
+        <a href="amba.html">AMBA (GM + API key)</a>
+        <a href="owlbear.html">Owlbear room and tokens</a>
+      </nav>
+    </section>
+  </main>
+  <footer><p><a href="index.html">Back to signup</a></p></footer>
+
+  <script src="header.js"></script>
+  <script type="module" src="site.js"></script>
+</body>
+</html>

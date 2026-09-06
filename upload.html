@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upload | An AMBA Adventure</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="layout.js"></script>
+  <script src="theme.js"></script>
+</head>
+<body>
+  <main>
+    <section class="page-hero">
+      <p class="eyebrow">WG JSON</p>
+      <h1>Private character fallback</h1>
+      <p class="lede">If your WG character is public, you probably do not need this page. Once you save the public sheet link on the <a href="wg.html">WG</a> page, the character is already read-only in the party pool, and AMBA can import from the WG link. Upload a JSON file only when you want to play a character that is staying private.</p>
+    </section>
+
+    <section class="doc login-required-panel">
+      <p>Log in on this site before uploading. This page only stores WG character export files for private-character fallback. It does not ask for AMBA, WG, Owlbear, Discord, or API-key passwords.</p>
+      <p><button class="button primary" id="openUploadLogin" type="button">Log in</button></p>
+    </section>
+
+    <section class="doc logged-in-only">
+      <h2>Public link first</h2>
+      <p>The easier path is to make your character public in WG and save the public sheet link on the <a href="wg.html">WG</a> page. That puts the character on Signup for the group to see, keeps the sheet read-only for everyone else, and gives AMBA enough to import from the WG link. No JSON upload needed.</p>
+
+      <h2>If the character is private</h2>
+      <p>If you want to keep a character private, export that character as Wanderer’s Guide JSON and drop the file here. The GM can use the uploaded JSON for the character you are actually playing.</p>
+      <ul>
+        <li><strong>Old UI:</strong> Open <strong>Characters</strong>. On that PC’s card, open the options menu (the menu with Create Copy). Choose <strong>Export to JSON</strong>. Save the <code>.json</code> file.</li>
+        <li><strong>New UI:</strong> Open the character sheet. Open the <strong>Character</strong> menu. Choose <strong>Export JSON</strong>. Save the <code>.json</code> file.</li>
+      </ul>
+      <p>Upload WG JSON exports only. Pathbuilder characters should be imported into WG first, then exported from WG. PDFs and API keys do not belong here.</p>
+
+      <h2>Drop files here</h2>
+      <p>Drop a WG JSON file here only for a private character you intend to play. The site stores a zip of each file, and you can delete your own uploads with the delete button. After the group picks the warmup party, the GM downloads any needed private-character files, unzips them, and imports them into AMBA.</p>
+      <div class="drop-band">
+        <label class="dropzone" id="wgDrop">
+          <input id="wgDropInput" type="file" accept="application/json,.json" multiple hidden>
+          <span>Drop private-character WG JSON here, or click to choose. We zip the file and keep the archive. Same name replaces.</span>
+        </label>
+        <p class="form-note" id="wgDropNote"></p>
+        <ul class="file-list" id="wgFileList"></ul>
+      </div>
+      <aside class="example">
+        <h3>Example</h3>
+        <p>Merry-Anchor makes a scout public and saves the sheet link on WG, so no upload is needed for that one. Their secret backup character stays private, so they export <code>cleric.json</code> from WG and drop it here. The list keeps <code>cleric.zip</code>.</p>
+      </aside>
+
+      <nav class="related">
+        <a href="wg.html">WG</a>
+        <a href="session.html">Session</a>
+      </nav>
+    </section>
+  </main>
+  <footer><p><a href="index.html">Back to signup</a></p></footer>
+
+  <script src="header.js"></script>
+  <script type="module" src="site.js"></script>
+</body>
+</html>

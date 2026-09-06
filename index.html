@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>An AMBA Adventure</title>
+  <meta name="description" content="A new way for GMs to play adventures with AMBA, Wanderer's Guide, Owlbear, and live combat.">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,600;1,600&display=swap" rel="stylesheet">
+  <script src="layout.js"></script>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="grid/scheduler.css">
+</head>
+<body>
+  <main>
+    <section class="hero">
+      <a class="hosted-by" id="hostedBy" href="discord.html" hidden>
+        <span class="hosted-by-frame" id="hostedByFrame" hidden>
+          <img id="hostedByImg" alt="">
+        </span>
+        <span class="hosted-by-label">Hosted by <strong id="hostedByName"></strong></span>
+      </a>
+      <div class="hero-copy">
+        <p class="eyebrow">A new way for GMs to play adventures</p>
+        <h1 id="adventureTitle">An AMBA Adventure</h1>
+        <p class="hero-subtitle" id="adventureSubtitle" hidden></p>
+        <p class="lede">Thank you for checking out our adventure. Stay a minute: read the player hook, mark when you can play, and Join in so we can save you a seat. Want the table setup? Session, Videos, and the rest of the guide are just below.</p>
+      </div>
+      <button class="button primary" id="joinTest" type="button">Join in</button>
+    </section>
+
+    <section id="status" class="band">
+      <p class="eyebrow">Who's in</p>
+      <div class="band-heading">
+        <h2>Schedule at a glance</h2>
+        <div class="band-heading-actions">
+          <a class="jump-link" href="#times">sign up / add time</a>
+        </div>
+      </div>
+      <p class="phone-glance-hint">Press and hold or double-tap a column to vote. Hold your icon and drag left or right to move it.</p>
+      <div id="schedule-status"></div>
+    </section>
+
+    <section id="pcs-status" class="band">
+      <p class="eyebrow">Party</p>
+      <h2>PCs so far</h2>
+      <p class="form-note" id="pcsSlotNote"></p>
+      <div class="status-table-wrap">
+        <table class="status-table pcs-glance">
+          <thead>
+            <tr>
+              <th>Hero</th>
+              <th>Name</th>
+              <th>A/B/C</th>
+              <th>Level</th>
+              <th>Player</th>
+            </tr>
+          </thead>
+          <tbody id="signupPcsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="player-hook-band" class="band" hidden>
+      <p class="eyebrow">The pitch</p>
+      <div class="band-heading">
+        <h2>Player Hook</h2>
+        <div class="band-heading-actions" id="player-hook-parchment"></div>
+      </div>
+      <div id="player-hook"></div>
+    </section>
+
+    <section id="reading-band" class="band" hidden>
+      <p class="eyebrow">Reading</p>
+      <h2>Player pack and more</h2>
+      <div id="reading-grid" class="reading-grid" hidden></div>
+    </section>
+
+    <section id="times" class="band">
+      <p class="eyebrow">When you're free</p>
+      <h2>Mark times that work</h2>
+      <p class="wide-copy desktop-signup-copy">Set your time zone in Settings first. Add a row with date, time, and session length in your zone. Click Yes, Maybe, or No to place your avatar. We'll pick a sit-down from what people mark—not a rigid calendar.</p>
+      <p class="wide-copy phone-signup-copy">Set your time zone in Settings first. Add a time below. On the glance table, slide left for Yes, middle for Maybe, or right for No.</p>
+      <section id="scheduler"></section>
+    </section>
+
+    <nav class="guide-links">
+      <a href="videos.html">Videos</a>
+      <a href="session.html">Session</a>
+      <a href="discord.html">Discord</a>
+      <a href="amba.html">AMBA</a>
+      <a href="wg.html">WG</a>
+      <a href="upload.html">Uploads</a>
+      <a href="owlbear.html">Owlbear</a>
+      <a href="questionnaire.html">Questionnaire</a>
+      <a href="feedback.html">Feedback</a>
+      <a href="#privacy">Privacy</a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Signup destination: <a href="https://wgui.wandersguide.site/">Wanderer's Guide</a>.</p>
+  </footer>
+
+  <script src="header.js"></script>
+  <script type="module" src="site.js"></script>
+  <script src="grid/scheduler.js"></script>
+</body>
+</html>

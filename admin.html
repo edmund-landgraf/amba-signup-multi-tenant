@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin | An AMBA Adventure</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="layout.js"></script>
+  <script src="theme.js"></script>
+</head>
+<body>
+  <main>
+    <section class="page-hero admin-hero">
+      <div>
+        <p class="eyebrow">Admin</p>
+        <h1 id="adminTitle">Emails that said yes</h1>
+        <p class="lede" id="adminLede">Open a draft with yes players on BCC so they cannot see each other. You are on CC.</p>
+      </div>
+      <button class="button secondary" id="adminLogout" type="button">Log out</button>
+    </section>
+    <nav class="admin-tabs" aria-label="Admin sections">
+      <button type="button" class="admin-tab is-active" data-tab="yes" aria-current="page">Yes emails</button>
+      <button type="button" class="admin-tab" data-tab="users">Users</button>
+      <button type="button" class="admin-tab" data-tab="setup">Setup</button>
+      <button type="button" class="admin-tab" data-tab="party">Party</button>
+      <button type="button" class="admin-tab" data-tab="discord">Discord</button>
+      <button type="button" class="admin-tab" data-tab="promote">Promote</button>
+      <button type="button" class="admin-tab" data-tab="questionnaire">Questionnaire</button>
+      <button type="button" class="admin-tab" data-tab="reading">Reading</button>
+      <button type="button" class="admin-tab" data-tab="backup">Backup</button>
+    </nav>
+    <section class="doc admin-tab-panel" id="panelSetup" hidden>
+      <form class="adventure-summary" id="sessionLinksForm">
+        <p class="form-actions setup-amba-mode" role="group" aria-label="AMBA source">
+          <button class="button primary" id="connectAmba" type="button">Connect to AMBA</button>
+          <button class="button secondary" id="refreshAmba" type="button">Refresh</button>
+          <button class="button secondary" id="manualAmba" type="button">Manual AMBA</button>
+          <button class="button secondary" id="writeManual" type="button">Manual</button>
+          <span class="status-pill status-pill--off" id="ambaStatus" aria-live="polite">Not connected</span>
+        </p>
+        <p class="form-note" id="ambaConnectNote">Connect calls AMBA GET /api/modules (the editor SPA is /app; the API is not under /app). Localhost uses :5190 then :3101. amba-play and amba-test use amba.unwhelm.online. Manual AMBA pastes the two links. Manual writes a title and markdown shown on signup.</p>
+        <div id="adventurePicker">
+          <label>
+            Adventure
+            <input id="adventureName" type="text" readonly disabled>
+            <select id="adventureSelect" hidden></select>
+          </label>
+          <p class="form-note" id="adventurePickerNote" hidden>Published AMBA modules. Pick one and the summary, player hook, and module details are added for you.</p><p class="form-note" id="adventurePickerMeta" hidden></p>
+        </div>
+        <div class="setup-identity-fields">
+          <label>
+            Adventure title
+            <input id="setupAdventureTitle" type="text" autocomplete="off" readonly disabled>
+          </label>
+          <label>
+            Subtitle
+            <textarea id="setupAdventureSubtitle" rows="3" spellcheck="true" readonly disabled></textarea>
+          </label>
+        </div>
+        <label>Video URL <input id="setupVideoUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://…"></label>
+        <p class="form-note">Leave blank to show an empty video frame. Add a YouTube, Vimeo, or direct video URL later.</p>
+        <div id="ambaLinkedFields">
+        <div class="adventure-summary-form">
+          <div class="adventure-summary-field">
+            <a class="adventure-summary-link is-empty" id="summaryPreview" href="#" target="_blank" rel="noopener noreferrer">Adventure Summary</a>
+            <label>
+              Adventure Summary URL
+              <input id="syndicationUrl" type="text" inputmode="url" autocomplete="off" placeholder="https://amba.unwhelm.online/syndicate/…" readonly>
+            </label>
+          </div>
+          <div class="adventure-summary-field adventure-summary-field-hook">
+            <a class="adventure-summary-link is-empty" id="playerHookPreview" href="#" target="_blank" rel="noopener noreferrer">Player Hook</a>
+            <label>
+              AMBA player hook URL
+              <input id="playerHookUrl" type="text" inputmode="url" autocomplete="off" placeholder="https://amba.unwhelm.online/syndicate/…/p/…" readonly>
+            </label>
+            <button class="button secondary" id="sessionLinksToggle" type="button">Edit</button>
+          </div>
+        </div>
+        </div>
+        <div id="manualWritePanel" hidden>
+          <div class="content-field-label-row">
+            <label for="manualHook">Player hook / adventure summary</label>
+            <button type="button" class="content-pop-out-btn" id="manualHookPopOut">Pop out</button>
+          </div>
+          <div class="md-editor">
+            <div class="md-toolbar" id="manualHookToolbar"></div>
+            <textarea id="manualHook" rows="16" spellcheck="true" placeholder="Write the pitch in markdown. This is what players see on signup."></textarea>
+          </div>
+        </div>
+        <p class="form-actions">
+          <button class="button primary" id="saveSetup" type="submit">Save</button>
+        </p>
+        <p class="form-note" id="sessionLinksNote" aria-live="polite"></p>
+      </form>
+    </section>
+    <section class="doc admin-tab-panel" id="panelParty" hidden>
+      <form class="promote-card" id="adminPartyForm">
+        <h2>Party slots</h2>
+        <p>The GM sets how many PCs can appear on Signup, how many will play, and how many each player can put forward. Default is 8 / 4 with 2 per player. WG can store six sheet links; extras stay off the party until someone is removed on Signup.</p>
+        <div class="party-slot-sliders">
+          <label>Max party PC slots
+            <output id="adminMaxPartyPcsValue" for="adminMaxPartyPcs">8</output>
+            <input id="adminMaxPartyPcs" name="maxPartyPcs" type="range" min="1" max="16" step="1" value="8">
+          </label>
+          <label>Play party PC slots
+            <output id="adminPlayPartyPcsValue" for="adminPlayPartyPcs">4</output>
+            <input id="adminPlayPartyPcs" name="playPartyPcs" type="range" min="1" max="16" step="1" value="4">
+          </label>
+          <label>Max PCs to consider per player
+            <output id="adminMaxPcsPerPlayerValue" for="adminMaxPcsPerPlayer">2</output>
+            <input id="adminMaxPcsPerPlayer" name="maxPcsPerPlayer" type="range" min="1" max="6" step="1" value="2">
+          </label>
+          <p class="form-note">Party PCs <strong id="adminPartySlotsReadout">8 / 4</strong>, <strong id="adminPerPlayerSlotsReadout">2</strong> per player.</p>
+        </div>
+        <p class="form-actions">
+          <button class="button primary" type="submit">Save party slots</button>
+        </p>
+        <p class="form-note" id="adminPartyNote" aria-live="polite"></p>
+      </form>
+    </section>
+    <section class="doc admin-tab-panel" id="panelDiscord" hidden>
+      <div class="promote-card">
+        <form id="adminDiscordHostForm">
+          <h2>Discord page</h2>
+          <p>This choice drives the public Discord page widget and join link. Pick Chaos Goblins or AMBA, or paste your own server URL.</p>
+          <label>Server
+            <div class="discord-host-picker">
+              <select id="adminDiscordHostSelect">
+                <option value="">Not set</option>
+              </select>
+            </div>
+          </label>
+          <p class="form-note" id="adminDiscordHostDesc"></p>
+          <label>Server URL
+            <input id="adminDiscordHostUrl" autocomplete="off" placeholder="https://discord.com/channels/… or discord.gg/…">
+          </label>
+          <label>Banner image
+            <input id="adminDiscordHostBannerUrl" readonly placeholder="None">
+          </label>
+          <div class="discord-host-banner-preview" id="adminDiscordHostBannerPreviewWrap" hidden>
+            <figure class="banner-preview-card" data-banner-height="full">
+              <figcaption>Full height</figcaption>
+              <img id="adminDiscordHostBannerPreview" alt="Full height hosted-by banner">
+            </figure>
+            <figure class="banner-preview-card" data-banner-height="half" hidden>
+              <figcaption>1/2 height</figcaption>
+              <img id="adminDiscordHostBannerHalfPreview" alt="Half height hosted-by banner">
+            </figure>
+          </div>
+          <p class="form-actions">
+            <button class="button primary" type="submit">Save Discord server</button>
+          </p>
+        </form>
+        <label>Hosted-by banner
+          <input id="adminDiscordBannerFile" type="file" accept="image/png,image/jpeg,image/webp">
+        </label>
+        <p class="form-actions">
+          <button class="button secondary" type="button" id="adminDiscordBannerRemove">Remove banner</button>
+        </p>
+        <div class="hosted-by-setup">
+          <label class="hosted-by-setup-label">
+            <input id="displayHostedByBanner" type="checkbox" checked>
+            Display hosted by banner?
+          </label>
+          <fieldset class="hosted-by-height" id="hostedByHeightWrap" hidden>
+            <legend>Banner height</legend>
+            <label class="hosted-by-setup-label">
+              <input type="radio" name="hostedByBannerHeight" value="full">
+              Full height
+            </label>
+            <label class="hosted-by-setup-label">
+              <input type="radio" name="hostedByBannerHeight" value="half" checked>
+              1/2 height
+            </label>
+          </fieldset>
+          <p class="form-note">When checked, signup shows the Discord host art. Unchecked keeps stylized “Hosted by” text only. Chaos Goblins and AMBA each have a full banner and a 1/2-height banner; pick which signup uses.</p>
+        </div>
+        <p class="form-note" id="adminDiscordHostNote" aria-live="polite"></p>
+      </div>
+    </section>
+    <section class="doc admin-tab-panel" id="panelUsers" hidden>
+      <p class="form-note" id="usersNote">Loading…</p>
+      <div id="usersGrid" class="backup-grid"></div>
+    </section>
+    <section class="doc admin-tab-panel" id="panelYes">
+      <p id="yesStatus">Loading…</p>
+      <div class="email-list" id="yesList"></div>
+      <p class="form-actions">
+        <button class="button primary" id="copyAll" type="button">Copy all</button>
+        <button class="button secondary" id="mailVia" type="button">Open email draft</button>
+      </p>
+      <p class="form-note" id="copyNote"></p>
+    </section>
+    <section class="doc admin-tab-panel" id="panelPromote" hidden>
+      <p class="form-note" id="promoteSignupPreview"></p>
+      <form class="promote-card" id="templatesForm">
+        <h2>Templates</h2>
+        <p>These drafts are filled from the adventure on this site. You can edit them before posting.</p>
+        <label>Reddit title
+          <input id="tplRedditTitle" type="text" value="[Online] [PF2e] looking for {{players}} players — {{adventureTitle}}">
+        </label>
+        <label>Reddit body
+          <textarea id="tplRedditBody" rows="8">We're looking for players for **{{adventureTitle}}** ({{scope}}, {{playFormat}} Pathfinder 2e). Sheets in Wanderer's Guide, map in Owlbear, prep in AMBA, voice on Discord.
+
+**{{hookTitle}}**
+{{hook}}
+
+{{when}}
+
+Sign up on the test site (email login, no AMBA account):
+{{signupUrl}}
+
+Discord: {{discordInvite}}</textarea>
+        </label>
+        <label>Discord body
+          <textarea id="tplDiscordBody" rows="6">Looking for players for **{{adventureTitle}}** — {{hookTitle}}.
+{{hookShort}}
+
+Sign up on the test site (join list, not an AMBA login):
+{{signupUrl}}
+
+{{when}}</textarea>
+        </label>
+        <label>Facebook body
+          <textarea id="tplFacebookBody" rows="6">Looking for a few players for {{adventureTitle}} ({{playFormat}} Pathfinder 2e, {{scope}}). {{hookTitle}}: {{hook}}
+
+Sign up on our test site (not AMBA itself): {{signupUrl}}
+
+{{when}}</textarea>
+        </label>
+        <p class="form-actions">
+          <button class="button secondary" type="submit">Save templates</button>
+          <button class="button secondary" id="fillFromAdventure" type="button">Fill from adventure</button>
+        </p>
+        <p class="form-note" id="templatesNote"></p>
+      </form>
+      <div class="promote-grid">
+        <form class="promote-card" id="redditForm">
+          <h2>Reddit</h2>
+          <label>Subreddit
+            <input id="redditSubreddit" type="text" placeholder="lfg" value="lfg">
+          </label>
+          <label>Title
+            <input id="redditTitle" type="text">
+          </label>
+          <label>Body
+            <textarea id="redditBody" rows="8"></textarea>
+          </label>
+          <p class="form-actions">
+            <button class="button primary" id="redditPost" type="submit">Post</button>
+            <button class="button secondary" id="redditCopy" type="button">Copy and open Reddit</button>
+          </p>
+          <p class="form-note" id="redditNote"></p>
+        </form>
+        <form class="promote-card" id="discordForm">
+          <h2>Discord</h2>
+          <label>Webhook URL
+            <input id="discordWebhook" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/…">
+          </label>
+          <p class="form-note" id="discordWebhookHint"></p>
+          <label>Body
+            <textarea id="discordBody" rows="8"></textarea>
+          </label>
+          <p class="form-actions">
+            <button class="button secondary" type="button" id="saveWebhook">Save webhook</button>
+            <button class="button primary" type="submit">Post to Discord</button>
+          </p>
+          <p class="form-note" id="discordNote"></p>
+        </form>
+        <form class="promote-card" id="facebookForm">
+          <h2>Facebook</h2>
+          <p>Groups cannot be posted by API. Copy this into an LFG group yourself.</p>
+          <label>Body
+            <textarea id="facebookBody" rows="8"></textarea>
+          </label>
+          <button class="button primary" type="submit">Copy and open Facebook</button>
+          <p class="form-note" id="facebookNote"></p>
+        </form>
+      </div>
+      <div class="promote-card">
+        <h2>Manage posts</h2>
+        <p class="form-note" id="postsNote"></p>
+        <div class="email-list" id="postsList"></div>
+      </div>
+    </section>
+    <section class="doc admin-tab-panel" id="panelQuestionnaire" hidden>
+      <form class="promote-card questionnaire-builder" id="questionnaireBuilderForm">
+        <div class="questionnaire-admin-head">
+          <div>
+            <h2>Builder</h2>
+            <p class="form-note">Add questions, edit options, then save the player form.</p>
+          </div>
+        </div>
+        <div id="questionnaireBuilderList"></div>
+        <p class="form-actions">
+          <button class="button secondary" id="addQuestionnaireQuestion" type="button">Add question</button>
+          <button class="button primary" type="submit">Save questionnaire</button>
+        </p>
+        <p class="form-note" id="questionnaireBuilderNote"></p>
+      </form>
+      <section class="promote-card">
+        <div class="questionnaire-admin-head">
+          <div>
+            <h2>Responses</h2>
+            <p class="form-note" id="questionnaireResponsesNote">Responses appear by handle.</p>
+          </div>
+          <button class="button secondary" id="questionnaireExport" type="button">Download JSON</button>
+        </div>
+        <div class="email-list questionnaire-response-list" id="questionnaireResponses"></div>
+      </section>
+    </section>
+    <section class="doc admin-tab-panel" id="panelReading" hidden>
+      <form class="promote-card" id="readingAddForm">
+        <h2>Add a link</h2>
+        <p class="form-note">Paste an AMBA syndication URL or any public page. Previews are fetched from the HTML (Open Graph, or the AMBA handout body for syndication).</p>
+        <label>URL
+          <input id="readingUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://…">
+        </label>
+        <p class="form-actions">
+          <button class="button primary" type="submit">Add</button>
+        </p>
+        <p class="form-note" id="readingNote"></p>
+      </form>
+      <section class="promote-card">
+        <h2>Reading list</h2>
+        <p class="form-note">Order here is the order on signup. Save after you remove or reorder by re-adding.</p>
+        <div class="email-list reading-admin-list" id="readingList"></div>
+        <p class="form-actions">
+          <button class="button primary" id="readingSave" type="button">Save</button>
+        </p>
+      </section>
+    </section>
+    <section class="doc admin-tab-panel" id="panelBackup" hidden>
+      <p class="form-actions">
+        <button class="button primary" id="makeBackup" type="button">Make backup</button>
+        <label class="button secondary">Import JSON
+          <input id="restoreFile" type="file" accept="application/json,.json" hidden>
+        </label>
+      </p>
+      <p class="form-note" id="backupNote"></p>
+      <div id="backupGrid" class="backup-grid"></div>
+    </section>
+  </main>
+  <footer><p><a href="index.html">Back to signup</a></p></footer>
+  <script src="header.js"></script>
+  <script src="markdown-toolbar.js"></script>
+  <script src="admin.js?v=reading-tab-2"></script>
+  <script type="module" src="site.js"></script>
+  <script>
+    window.mountAmbaAdmin(document.querySelector("main"), { page: true });
+  </script>
+</body>
+</html>

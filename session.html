@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Session | An AMBA Adventure</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="layout.js"></script>
+  <script src="theme.js"></script>
+</head>
+<body>
+  <main>
+    <section class="page-hero">
+      <p class="eyebrow">Session</p>
+      <h1>A warmup path through the playtest</h1>
+      <p class="lede">Pick a time on <a href="index.html">signup</a>, then use this page as a friendly trail map for the first call. We'll get comfortable with AMBA, Owlbear, the new WG UI, and a little combat by playing together. If something feels clunky, funny, confusing, or surprisingly smooth, drop it on <a href="feedback.html">feedback</a> whenever you have the thought.</p>
+    </section>
+
+    <section class="doc">
+      <p>This first run is best for a table that already knows the rhythm of PF2e, or something close to it, and does not mind a little “let’s get everyone settled in” time at the top. The GM is trying a new prep flow, so part of the first call is making sure characters, maps, handouts, exports, and combat all land where they should. If you already use Owlbear and Wanderer’s Guide, most of this will feel familiar. The new WG combat view is a little different, but it should feel comfortable once someone walks through a round.</p>
+      <p>Plan on about 45–60 minutes for the warmup. Not every player has to make it. If a few people can attend, that is enough to shake out the tool flow and help the rest of the table later. There is also a short video walkthrough, so nobody needs to learn everything live. The main goal is to make the first real adventure session feel easy.</p>
+      <p>Map it to a table you already run: <strong>Wanderer’s Guide</strong> is Pathbuilder (build the PC, share a public sheet link, or export JSON if the character stays private). The <strong>new WG UI in combat</strong> is the live sheet and tracker—what you click in Foundry’s character sheet / combat tracker, not the map. <strong>AMBA</strong> is the GM’s module notes (the PDF, the Foundry journal, the stuff players never edit). <strong>Owlbear</strong> is the battle map only (Foundry canvas, Roll20 scene). Discord is still voice. In AMBA the GM builds a <em>module</em> or <em>adventure</em>; after export that is a <em>campaign</em> in WG—same table, two names. Old and new WG UI share one stack, so a join key works in either builder; combat on the call is new UI only.</p>
+
+      <h2>Warmup session</h2>
+      <p>Most of the warmup is just getting comfortable: open the player link, check WG characters, connect Owlbear, make sure tokens and sheets show up, build one tiny encounter, export it, run one round in the new WG combat view, and try one challenge screen. If we get through some or all of that, great. Anyone who attends can help answer quick questions for folks who catch up from the video.</p>
+
+      <h2>1. Bring a couple of characters</h2>
+      <p>Before the call, sign in on AMBA’s WG clone and make any characters you want considered. Build in <strong>old UI or new UI</strong> if you want to compare them—same job as Pathbuilder, two apps on one stack. The smoothest path is to turn on <strong>Public Character</strong> and save the public sheet link on the <a href="wg.html">WG</a> page. If a character is staying private, export WG JSON and use <a href="upload.html">Uploads</a> instead. Combat on the call uses <strong>new UI only</strong>.</p>
+      <aside class="example">
+        <h3>Example</h3>
+        <p>Merry-Anchor makes a public scout and a public cleric, saves both sheet links on WG, and skips Uploads for those characters. If they bring a private backup, they export that one as WG JSON and upload it. We pick a fun party when we first meet on Discord.</p>
+      </aside>
+
+      <h2>2. Gather in Discord</h2>
+      <p>Everyone joins the same voice channel. Open the <a href="discord.html">Discord</a> page for the server widget, text channel, and voice toggle. When we first meet, we will pick a fun party from the characters on Signup and any private-character uploads. No need to open every tool at once. We will bring each one in as it becomes useful.</p>
+
+      <h2>3. Start with a tiny AMBA shell</h2>
+      <p>The GM screen-shares <a href="amba.html">AMBA</a>, signs in, and creates a blank module or adventure first—a small named container with nothing in it yet. Once that exists, the GM imports public characters from their WG links, or uses uploaded JSON for any private characters. This is just the setup pass, not the full adventure build. Link WG later if the export step needs it.</p>
+      <aside class="example">
+        <h3>Example</h3>
+        <p>On Discord we pick scout, fighter, bard, kineticist. GM shares AMBA, creates module “first sit-down” with no content, then imports the public WG links and uses any private-character JSON uploads that are needed. If import is greyed out, the stub is missing—make the empty module first, then import again.</p>
+      </aside>
+
+      <h2>4. Let Owlbear meet the party</h2>
+      <p>Switch to <a href="owlbear.html">Owlbear</a>. The GM screen-shares, loads the AMBA-related extensions, connects that room to the stub module, and runs <strong>import PCs and character sheets</strong>. Players join the room, take <strong>ownership of their own token</strong>, and move around a bit so we know the table pieces are awake.</p>
+      <aside class="example">
+        <h3>Example</h3>
+        <p>GM shares Owlbear, enables the extensions, connects to “first sit-down”, imports the four PCs. Merry-Anchor claims the scout token and walks it two squares. Nobody places goblins yet.</p>
+      </aside>
+
+      <h2>5. Build the first playable bit</h2>
+      <p>Screen-share AMBA again. Together, make the first <strong>act</strong>, then a <strong>scene</strong>, then an <strong>encounter</strong>. This does not need to be polished prep. We are mostly seeing how the pieces feel when we build at table speed. Optional: players who want to follow along can use an AMBA account plus <strong>module sharing</strong> (Shared, not their own copy). Screen-share still works if they skip that.</p>
+
+      <h2>6. Share the player packet</h2>
+      <p>Players do not log into AMBA. They get a <strong>player-only syndication link</strong> for the module or adventure—read-only HTML, no account. In AMBA Settings, under <strong>Player version</strong>, create the player version, then <strong>Copy player link</strong> into Discord. Open <strong>Manage publish tree</strong> and leave only the <strong>initial nodes</strong> checked (overview, gazetteer, no-spoiler handouts, Act 1 intro—not later scenes, GM packets, or spoilers). Players bookmark that URL. As the table hits later scenes, the GM returns to the publish tree, checks the newly reached nodes, saves, and players <strong>refresh the bookmark</strong>. Think of it as a living handout packet: unchecked nodes stay GM-only.</p>
+      <aside class="example">
+        <h3>Example</h3>
+        <p>GM copies the player link and pins it. First save: gazetteer, no-spoiler labyrinth handout, Act 1 overview, the bridge sketch, and the witness account. After Watabou and export, GM checks the encounter map. After combat, GM checks the next scene. Players refresh; they never see DM Handout packets or unreached scenes.</p>
+      </aside>
+
+      <h2>7. Add a map and some trouble</h2>
+      <p>On Discord, pick a quick map with <a href="https://watabou.github.io/">Watabou</a>. Then in AMBA make one tiny monster encounter or simple threat. With a map and creature in place, the GM <strong>exports to both WG and Owlbear</strong>. After that export, share the <em>WG join key</em> in Discord if players need to join the campaign in the <strong>new</strong> WGUI. Never share the API key. If the new map or encounter should be on the player packet, check those nodes on the <strong>publish tree</strong> and save; players refresh the syndication bookmark.</p>
+      <aside class="example">
+        <h3>Example</h3>
+        <p>We pick a one-page dungeon from Watabou in Discord. GM adds two goblin blocks and puts them on the encounter. Export to WG and Owlbear. Pin the join key. Players paste it in WGUI and check the Party bench later—not the GM’s Characters list.</p>
+      </aside>
+
+      <h2>8. Try a short combat</h2>
+      <p>Together we run one round in the new WGUI combat view. Export the encounter to <a href="wg.html">WG</a> and import it from <a href="owlbear.html">Owlbear</a>. PCs leave the <strong>Party bench</strong> and join the encounter. Every enemy and ally should be represented. Combat starts with <strong>initiative</strong> in the new WGUI tracker. Talk out loud about what feels natural, what takes hunting, and what makes the table faster. Reveal the combat map or aftermath nodes on the player publish tree if those belong on the packet.</p>
+      <aside class="example">
+        <h3>Example</h3>
+        <p>We set a medium XP budget, export, import on Owlbear. The four PCs leave the bench onto the map. Four heroes and the chosen creatures all show. Initiative rolls; the fighter acts first in WGUI while the scout token moves on Owlbear.</p>
+      </aside>
+
+      <h2>9. Try a challenge moment</h2>
+      <p>If time allows, use the <strong>new skill-check challenge screens</strong> with one trap, hazard, or social beat. Run it on the call so we can see whether the challenge flow feels comfortable in play. Publish player-safe challenge or handout nodes after they resolve; leave GM notes and unreached scenes unchecked.</p>
+      <aside class="example">
+        <h3>Example</h3>
+        <p>Same scene: a hidden snare (trap) and a tense doorway talk (social). We open the challenge screens, resolve the trap, then the social check, without splitting into two encounters.</p>
+      </aside>
+
+      <h2>10. Capture the useful bits</h2>
+      <p>Drop notes on <a href="feedback.html">feedback</a> whenever something clicks, stalls, surprises you, or makes you laugh. Notes during the call are perfect. We are not grading the session; we are collecting the parts that help the next one feel smoother.</p>
+
+      <nav class="related">
+        <a href="index.html">Choose a time</a>
+        <a href="discord.html">Discord</a>
+        <a href="upload.html">Uploads</a>
+        <a href="amba.html">AMBA</a>
+        <a href="wg.html">WG</a>
+        <a href="owlbear.html">Owlbear</a>
+        <a href="questionnaire.html">Questionnaire</a>
+        <a href="feedback.html">Feedback</a>
+      </nav>
+    </section>
+  </main>
+  <footer><p><a href="index.html">Back to signup</a></p></footer>
+
+  <script src="header.js"></script>
+  <script type="module" src="site.js"></script>
+</body>
+</html>

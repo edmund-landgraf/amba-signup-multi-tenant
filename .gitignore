@@ -1,0 +1,24 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+coverage/
+data/runtime/
+data/uploads/
+npm-debug.log*
+*.local
+.DS_Store
+Thumbs.db
+
+data/signup-sites/
+
+# Local control-plane and provisioned site state
+data/
+signup-sites/
+
+
+# Local control-plane and provisioned site state
+data/
+signup-sites/
+
