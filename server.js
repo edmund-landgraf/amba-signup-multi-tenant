@@ -21,11 +21,20 @@ const {
   FALLBACK_ADVENTURE_ID,
   emptyAdventure,
   safeAdventureId,
-  mergePromote
+  mergePromote,
+  mergeComms
 } = require("./lib/adventure-defaults");
 const backup = require("./lib/runtime-backup");
+const handleKeylist = require("./lib/handle-keylist");
 const questionnaire = require("./lib/questionnaire");
 const { provisionNewAdventure } = require("./lib/module-switch");
+const {
+  reminderOffsetsMinutes,
+  reminderSentKey,
+  shouldFireReminder,
+  reminderFireAts,
+  DEFAULT_REMINDER_BODY
+} = require("./lib/comms-reminders");
 const {
   displayAdventureTitle,
   isArtifactTitle,
@@ -54,13 +63,15 @@ const discordGuildId = "1534196054944121074";
 const jsonFiles = {
   users: path.join(runtimeDir, "users.json"),
   feedback: path.join(runtimeDir, "feedback.json"),
-  questionnaire: path.join(runtimeDir, "questionnaire.json")
+  questionnaire: path.join(runtimeDir, "questionnaire.json"),
+  handleKeylist: path.join(runtimeDir, "handle-keylist.json")
 };
 
 const jsonDefaults = {
   users: [],
   feedback: [],
-  questionnaire: questionnaire.defaultQuestionnaire
+  questionnaire: questionnaire.defaultQuestionnaire,
+  handleKeylist: handleKeylist.emptyKeylist()
 };
 
 const PAST_SESSION_LOCK_MS = 15 * 60 * 1000;
@@ -135,8 +146,95 @@ function partySlotCounts(adventure) {
   return { maxPartyPcs: max, playPartyPcs: play, maxPcsPerPlayer: perPlayer };
 }
 
-function yesCountForTime(adventure, timeId) {
-  return (adventure.signups || []).filter((signup) => signup.votes?.[timeId] === "yes").length;
+// One GM per adventure, not one per timeslot. An explicit `gm` wins (that is what
+// a transfer writes); otherwise it falls back to whoever got here first -- the
+// earliest slot creator, else the first person who ever logged in.
+function adventureGm(adventure) {
+  const explicit = normalizeEmail(adventure?.gm);
+  if (explicit) return explicit;
+  const creators = (adventure?.times || [])
+    .filter((time) => normalizeEmail(time?.createdBy))
+    .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+  if (creators.length) return normalizeEmail(creators[0].createdBy);
+  return normalizeEmail((adventure?.signups || [])[0]?.email);
+}
+
+// Everyone who said yes to at least one slot that has not started yet, minus the
+// current GM. Past slots are ignored: they cannot tell us who is still around.
+async function gmTransferCandidates(adventure) {
+  const zoneIana = await zoneIanaMap();
+  const now = Date.now();
+  const upcoming = (adventure?.times || []).filter((time) => {
+    const start = wallTimeToUtc(time.date, time.time, time.timezone || "Pacific", zoneIana);
+    return start && !Number.isNaN(start.getTime()) && start.getTime() >= now;
+  });
+  const gm = adventureGm(adventure);
+  const seen = new Set();
+  const candidates = [];
+  for (const time of upcoming) {
+    for (const signup of adventure.signups || []) {
+      if (signup.votes?.[time.id] !== "yes") continue;
+      if (signup.email === gm || seen.has(signup.email)) continue;
+      seen.add(signup.email);
+      // Handle only. Emails are private, and the transfer resolves the handle server-side.
+      candidates.push(signup.handle);
+    }
+  }
+  return candidates.sort((a, b) => String(a).localeCompare(String(b)));
+}
+
+// Only the sitting GM may hand the role over, and only to someone the candidate
+// list already vouches for. Admin rights are a separate concern and untouched.
+async function transferGm({ email, handle } = {}) {
+  const from = normalizeEmail(email);
+  if (!from) throw new Error("Sign in first.");
+  const adventure = await liveAdventure();
+  if (adventureGm(adventure) !== from) throw new Error("Only the GM can transfer the GM role.");
+
+  const wanted = normalizeHandle(handle);
+  if (!wanted) throw new Error("Pick who should take over.");
+  const allowed = await gmTransferCandidates(adventure);
+  if (!allowed.includes(wanted)) throw new Error("That player is not available to take the GM role.");
+
+  const target = (adventure.signups || []).find((signup) => signup.handle === wanted);
+  if (!target?.email) throw new Error("That player is not available to take the GM role.");
+
+  adventure.gm = target.email;
+  adventure.updatedAt = new Date().toISOString();
+  await writeAdventure(adventure);
+  return { ok: true, gmHandle: target.handle };
+}
+
+// Admin may point the single GM field at any yes-listed handle. Writing `gm`
+// unassigns whoever held it before; there is never more than one GM.
+async function assignGm({ handle } = {}) {
+  const wanted = normalizeHandle(handle);
+  if (!wanted) throw new Error("Pick who should take over.");
+  const adventure = await liveAdventure();
+  const target = (adventure.signups || []).find((signup) => signup.handle === wanted);
+  if (!target?.email || !Object.values(target.votes || {}).includes("yes")) {
+    throw new Error("That player is not available to take the GM role.");
+  }
+  adventure.gm = target.email;
+  adventure.updatedAt = new Date().toISOString();
+  await writeAdventure(adventure);
+  return { ok: true, gmHandle: target.handle, ...(await adminYesMail()) };
+}
+
+function slotReadyToPlay(adventure, time, desired) {
+  const timeId = time?.id;
+  const yes = (adventure.signups || []).filter((signup) => signup.votes?.[timeId] === "yes");
+  const gm = adventureGm(adventure);
+  if (!gm) return yes.length >= desired;
+  const gmYes = yes.some((signup) => signup.email === gm);
+  const playerYes = yes.filter((signup) => signup.email !== gm).length;
+  return gmYes && playerYes >= desired;
+}
+
+function timeScheduledToPlay(adventure, time, desired) {
+  if (time?.liveBlocked) return false;
+  if (time?.liveOverride) return true;
+  return !time?.signupsDisabled && slotReadyToPlay(adventure, time, desired);
 }
 
 async function applyPastSessionLocks(adventure) {
@@ -146,7 +244,7 @@ async function applyPastSessionLocks(adventure) {
   let changed = false;
   for (const time of adventure.times || []) {
     if (time.signupsDisabled) continue;
-    if (yesCountForTime(adventure, time.id) >= desired) continue;
+    if (time.liveOverride || slotReadyToPlay(adventure, time, desired)) continue;
     const start = wallTimeToUtc(time.date, time.time, time.timezone || "Pacific", zoneIana);
     if (!start || Number.isNaN(start.getTime())) continue;
     if (now < start.getTime() + PAST_SESSION_LOCK_MS) continue;
@@ -262,16 +360,6 @@ const mime = {
   ".zip": "application/zip"
 };
 
-const adjectives = [
-  "Brisk", "Copper", "Clever", "Dusky", "Gentle", "Hidden", "Lucky", "Merry",
-  "Nimble", "Quiet", "Rapid", "Silver", "Slippery", "Sturdy", "Velvet", "Witty"
-];
-
-const nouns = [
-  "Anchor", "Banner", "Beacon", "Beetle", "Candle", "Comet", "Compass", "Ember",
-  "Lantern", "Maple", "Orbit", "Pebble", "Quill", "Riddle", "Signal", "Thimble"
-];
-
 const server = http.createServer(async (req, res) => {
   try {
     if (req.url.startsWith("/api/")) {
@@ -308,6 +396,14 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(port, () => {
   console.log(`AMBA test site listening on http://localhost:${port}`);
+  if (!process.env.AMBA_DISABLE_REMINDER_POLL) {
+    setTimeout(() => {
+      runSessionReminders().catch((error) => console.error("session reminders", error));
+    }, 5000);
+    setInterval(() => {
+      runSessionReminders().catch((error) => console.error("session reminders", error));
+    }, 60 * 1000);
+  }
 });
 
 async function handleApi(req, res) {
@@ -327,16 +423,34 @@ async function handleApi(req, res) {
   }
 
   if (req.method === "GET" && url.pathname === "/api/player-hook") {
-    const { playerHookUrl } = await sessionLinks();
-    const html = await playerHookPreviewHtml(playerHookUrl, {
-      parchment: url.searchParams.get("parchment") !== "0",
-      theme: url.searchParams.get("theme") === "dark" ? "dark" : "light"
-    });
-    res.writeHead(200, {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store"
-    });
-    res.end(html);
+    try {
+      const adventure = await liveAdventure();
+      const requested = sanitizeHttpUrl(url.searchParams.get("u"));
+      const html = await playerHookPreviewHtml(requested || adventure.playerHookUrl, {
+        parchment: url.searchParams.get("parchment") !== "0",
+        theme: url.searchParams.get("theme") === "dark" ? "dark" : "light",
+        fallbackText: adventure.playerHookText
+      });
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store"
+      });
+      res.end(html);
+    } catch (error) {
+      const html = hookPreviewDocument(
+        `<p>Could not load the player hook${error?.message ? ` (${error.message})` : ""}.</p>`,
+        "",
+        {
+          parchment: url.searchParams.get("parchment") !== "0",
+          theme: url.searchParams.get("theme") === "dark" ? "dark" : "light"
+        }
+      );
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store"
+      });
+      res.end(html);
+    }
     return;
   }
 
@@ -431,7 +545,8 @@ async function handleApi(req, res) {
     const result = await excludePartyPc({
       email: url.searchParams.get("email"),
       url: url.searchParams.get("url"),
-      privateExportName: url.searchParams.get("privateExportName")
+      privateExportName: url.searchParams.get("privateExportName"),
+      handle: url.searchParams.get("handle")
     });
     sendJson(res, 200, result);
     return;
@@ -443,17 +558,43 @@ async function handleApi(req, res) {
     return;
   }
 
+  if (req.method === "POST" && url.pathname === "/api/transfer-gm") {
+    const body = await readBody(req);
+    try {
+      sendJson(res, 200, await transferGm(body));
+    } catch (error) {
+      sendJson(res, 400, { error: error.message });
+    }
+    return;
+  }
+
   if (req.method === "POST" && url.pathname === "/api/signup") {
     const body = await readBody(req);
-    const user = await upsertUser(body);
-    sendJson(res, 200, { user: publicUser(user, await liveAdventure()) });
+    try {
+      const user = await upsertUser(body);
+      sendJson(res, 200, { user: publicUser(user, await liveAdventure()) });
+    } catch (error) {
+      sendJson(res, 400, { error: error.message });
+    }
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/handle-options") {
+    sendJson(res, 200, {
+      handles: await suggestHandles(4, url.searchParams.get("source"), {
+        exceptEmail: url.searchParams.get("email")
+      })
+    });
     return;
   }
 
   if (req.method === "POST" && url.pathname === "/api/login") {
     const body = await readBody(req);
-    const user = await upsertUser({ email: body.email });
-    sendJson(res, 200, { user: publicUser(user, await liveAdventure()) });
+    try {
+      sendJson(res, 200, await loginWithEmail(body));
+    } catch (error) {
+      sendJson(res, 400, { error: error.message });
+    }
     return;
   }
 
@@ -618,6 +759,13 @@ async function handleApi(req, res) {
     return;
   }
 
+  if (req.method === "POST" && url.pathname === "/api/times/live-override") {
+    const body = await readBody(req);
+    const time = await setTimeLiveOverride(body);
+    sendJson(res, 200, { time });
+    return;
+  }
+
   if (req.method === "POST" && url.pathname === "/api/times/update") {
     const body = await readBody(req);
     const time = await updateTime(body);
@@ -681,6 +829,17 @@ async function handleApi(req, res) {
   if (req.method === "GET" && url.pathname === "/api/admin/yes-emails") {
     if (!requireAdmin(req, res)) return;
     sendJson(res, 200, await adminYesMail());
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/admin/assign-gm") {
+    if (!requireAdmin(req, res)) return;
+    const body = await readBody(req);
+    try {
+      sendJson(res, 200, await assignGm(body));
+    } catch (error) {
+      sendJson(res, 400, { error: error.message });
+    }
     return;
   }
 
@@ -762,6 +921,26 @@ async function handleApi(req, res) {
   if (req.method === "GET" && url.pathname === "/api/admin/promote") {
     if (!requireAdmin(req, res)) return;
     sendJson(res, 200, await publicPromote(req));
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/admin/comms") {
+    if (!requireAdmin(req, res)) return;
+    sendJson(res, 200, await publicComms(req));
+    return;
+  }
+
+  if (req.method === "PUT" && url.pathname === "/api/admin/comms") {
+    if (!requireAdmin(req, res)) return;
+    const body = await readBody(req);
+    sendJson(res, 200, await saveComms(body, req));
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/admin/comms/test") {
+    if (!requireAdmin(req, res)) return;
+    const body = await readBody(req);
+    sendJson(res, 200, await testCommsReminder(body, req));
     return;
   }
 
@@ -972,6 +1151,7 @@ async function getState(email) {
   const user = email ? await findUserByEmail(email) : null;
   const tokenByEmail = new Map(users.map((item) => [item.email, item.tokenColor]));
   const desired = desiredPlayerCount(adventure);
+  const gmEmail = adventureGm(adventure);
   const times = (adventure.times || []).map((time) => {
     const { createdBy, ...publicTime } = time;
     const participants = signups
@@ -985,10 +1165,10 @@ async function getState(email) {
           status,
           note: String(signup.voteNotes?.[time.id] || "").trim(),
           mine,
+          gm: Boolean(gmEmail && signup.email === gmEmail),
           tokenColor: tokenColor === 0 || tokenColor ? tokenColor : ""
         };
       });
-    const yesCount = participants.filter((person) => person.status === "yes").length;
     const mineNote = user
       ? String(signups.find((signup) => signup.email === user.email)?.voteNotes?.[time.id] || "").trim()
       : "";
@@ -996,14 +1176,24 @@ async function getState(email) {
       ...publicTime,
       createdByMe: Boolean(user && createdBy && createdBy === user.email),
       signupsDisabled: Boolean(time.signupsDisabled),
-      scheduledToPlay: !time.signupsDisabled && yesCount >= desired,
+      liveOverride: Boolean(time.liveOverride),
+      liveBlocked: Boolean(time.liveBlocked),
+      scheduledToPlay: timeScheduledToPlay(adventure, time, desired),
       mineNote,
       participants
     };
   });
 
+  const gmSignup = signups.find((signup) => signup.email === gmEmail);
+  const gmIsMe = Boolean(user && gmEmail && user.email === gmEmail);
   return {
-    session: { ...publicSession(adventure), times },
+    session: {
+      ...publicSession(adventure),
+      times,
+      gmHandle: gmSignup?.handle || "",
+      gmIsMe,
+      gmCandidates: gmIsMe ? await gmTransferCandidates(adventure) : []
+    },
     discordHostChoices: await discordHostChoices(),
     user: user ? publicUser(user, adventure) : null,
     signups: signups.map(publicSignup),
@@ -1012,13 +1202,71 @@ async function getState(email) {
   };
 }
 
+async function loginWithEmail(data) {
+  const email = normalizeEmail(data.email);
+  if (!email) throw new Error("Email is required.");
+
+  const existing = await findUserByEmail(email);
+  if (existing) {
+    return { user: publicUser(existing, await liveAdventure()) };
+  }
+
+  const handle = normalizeHandle(data.handle);
+  const users = await readJson("users");
+  if (!handle) {
+    return { needsHandle: true, handles: await suggestHandles(4, data.handleSource) };
+  }
+  if (users.some((user) => user.handle === handle)) {
+    throw new Error("That handle was just taken. Pick another.");
+  }
+  const sheet = await liveAdventure();
+  const letters = handleKeylist.handleInitials(handle);
+  if (
+    letters
+    && (sheet.signups || []).some((signup) => (
+      signup.email !== email && handleKeylist.handleInitials(signup.handle) === letters
+    ))
+  ) {
+    throw new Error("That two-letter token is already on this signup sheet. Pick another.");
+  }
+
+  const user = await upsertUser({ email, handle, discord: data.discord });
+  return { user: publicUser(user, await liveAdventure()) };
+}
+
 async function upsertUser(data) {
   const email = normalizeEmail(data.email);
   if (!email) throw new Error("Email is required.");
 
   const users = await readJson("users");
   const existing = users.find((user) => user.email === email);
-  const handle = normalizeHandle(data.handle) || existing?.handle || createHandle(users);
+  const previous = existing?.handle || "";
+  const keylist = await loadHandleKeylist(users);
+  if (!normalizeHandle(data.handle) && !existing?.handle) {
+    await handleKeylist.ensurePools(data.handleSource);
+  }
+  const handle = normalizeHandle(data.handle)
+    || existing?.handle
+    || handleKeylist.createHandle(keylist, users, {
+      source: data.handleSource,
+      initials: await sheetInitialsExcept(email)
+    });
+
+  if (existing && handle && handle !== previous) {
+    if (users.some((user) => user.email !== email && user.handle === handle)) {
+      throw new Error("That handle was just taken. Pick another.");
+    }
+    const letters = handleKeylist.handleInitials(handle);
+    const sheet = await liveAdventure();
+    if (
+      letters
+      && (sheet.signups || []).some((signup) => (
+        signup.email !== email && handleKeylist.handleInitials(signup.handle) === letters
+      ))
+    ) {
+      throw new Error("That two-letter token is already on this signup sheet. Pick another.");
+    }
+  }
 
   if (existing) {
     existing.handle = handle;
@@ -1036,6 +1284,10 @@ async function upsertUser(data) {
     existing.role = "admin";
     existing.updatedAt = new Date().toISOString();
     await writeJson("users", users);
+    if (handle && handle !== previous) {
+      await rememberHandleParts(handle);
+      await renameHandleOnAdventures(email, handle);
+    }
     if (data.characterStatus !== undefined) {
       await upsertAdventureSignup(existing, { characterStatus: existing.characterStatus });
     }
@@ -1058,6 +1310,7 @@ async function upsertUser(data) {
   };
   users.push(user);
   await writeJson("users", users);
+  await rememberHandleParts(handle);
   if (data.characterStatus !== undefined) {
     await upsertAdventureSignup(user, { characterStatus: user.characterStatus });
   }
@@ -1129,10 +1382,64 @@ function sanitizeHttpUrl(value) {
   }
 }
 
+function fetchUrlCandidates(url) {
+  const out = [];
+  const seen = new Set();
+  function add(value) {
+    const next = String(value || "");
+    if (!next || seen.has(next)) return;
+    seen.add(next);
+    out.push(next);
+  }
+  add(url);
+  try {
+    const parsed = new URL(url);
+    const port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+    const loopback = parsed.hostname === "::1" || parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+    // Cursor/VS Code can forward 127.0.0.1:3101 to production. Local AMBA
+    // listens on [::1]:3101, so prefer that and do not tunnel IPv4:3101.
+    if (loopback && port === "3101") {
+      parsed.hostname = "::1";
+      add(parsed.toString());
+      return out;
+    }
+    if (parsed.hostname === "::1") {
+      parsed.hostname = "127.0.0.1";
+      add(parsed.toString());
+    } else if (parsed.hostname === "127.0.0.1") {
+      parsed.hostname = "::1";
+      add(parsed.toString());
+    } else if (parsed.hostname === "localhost") {
+      parsed.hostname = "127.0.0.1";
+      add(parsed.toString());
+      parsed.hostname = "::1";
+      add(parsed.toString());
+    }
+  } catch {
+    /* keep the original URL */
+  }
+  return out;
+}
+
+function escapeHookText(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function cachedHookHtml(text) {
+  const fallback = String(text || "").trim();
+  if (!fallback) return "";
+  return `<p>${escapeHookText(fallback).replace(/\n/g, "<br>")}</p>`;
+}
+
 async function playerHookPreviewHtml(hookUrl, options = {}) {
   const url = sanitizeHttpUrl(hookUrl);
+  const cached = cachedHookHtml(options.fallbackText);
   if (!url) {
-    return hookPreviewDocument("<p>No player hook URL is saved yet.</p>", "", options);
+    return hookPreviewDocument(cached || "<p>No player hook URL is saved yet.</p>", "", options);
   }
   try {
     const page = await fetchPageHtml(url);
@@ -1142,6 +1449,7 @@ async function playerHookPreviewHtml(hookUrl, options = {}) {
       || "<p>Could not find the handout HTML on that page.</p>";
     return hookPreviewDocument(rewriteHookUrls(body, url), styles, options);
   } catch (error) {
+    if (cached) return hookPreviewDocument(cached, "", options);
     return hookPreviewDocument(`<p>Could not load the player hook (${error.message}).</p>`, "", options);
   }
 }
@@ -1293,13 +1601,24 @@ function syndicationFromHook(hookUrl) {
 }
 
 async function fetchPageHtml(url) {
-  const response = await fetch(url, {
-    redirect: "follow",
-    headers: { accept: "text/html", "user-agent": "amba-test-hook-preview" },
-    signal: AbortSignal.timeout(12000)
-  });
-  if (!response.ok) throw new Error(`Could not load page (${response.status})`);
-  return response.text();
+  let lastError = new Error("Could not load page");
+  for (const candidate of fetchUrlCandidates(url)) {
+    try {
+      const response = await fetch(candidate, {
+        redirect: "follow",
+        headers: { accept: "text/html", "user-agent": "amba-test-hook-preview" },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!response.ok) {
+        lastError = new Error(`Could not load page (${response.status})`);
+        continue;
+      }
+      return response.text();
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
 }
 
 function htmlToPlain(html) {
@@ -1695,6 +2014,29 @@ async function addTime(data) {
   return time;
 }
 
+async function setTimeLiveOverride(data) {
+  const user = await findUserByEmail(data.email);
+  if (!user) throw new Error("login_required");
+
+  const timeId = String(data.timeId || "").trim();
+  if (!timeId) throw new Error("Time is required.");
+
+  const session = await liveAdventure();
+  const time = (session.times || []).find((item) => item.id === timeId);
+  if (!time) throw new Error("not_found");
+
+  if (data.liveOverride === true) {
+    time.liveOverride = true;
+    delete time.liveBlocked;
+  } else {
+    delete time.liveOverride;
+    delete time.liveBlocked;
+  }
+  time.updatedAt = new Date().toISOString();
+  await writeAdventure(session);
+  return time;
+}
+
 async function updateTime(data) {
   const user = await findUserByEmail(data.email);
   if (!user) throw new Error("login_required");
@@ -1705,7 +2047,11 @@ async function updateTime(data) {
   const session = await liveAdventure();
   const time = (session.times || []).find((item) => item.id === timeId);
   if (!time) throw new Error("not_found");
-  const lockOp = data.signupsDisabled === true || data.signupsDisabled === false || Boolean(data.convertYesToMaybe);
+  const liveToggle = data.liveOverride === true || data.liveOverride === false
+    || data.liveBlocked === true || data.liveBlocked === false;
+  const lockOp = data.signupsDisabled === true || data.signupsDisabled === false
+    || Boolean(data.convertYesToMaybe)
+    || liveToggle;
   if (!lockOp && (!time.createdBy || time.createdBy !== user.email)) throw new Error("forbidden");
 
   const date = String(data.date || "").trim();
@@ -1713,7 +2059,7 @@ async function updateTime(data) {
   const lengthMinutes = Number(data.lengthMinutes || data.length || 0);
   const hasSchedule = Boolean(date && clock && lengthMinutes);
   const disableToggle = data.signupsDisabled === true || data.signupsDisabled === false;
-  if (!hasSchedule && !disableToggle) throw new Error("Date, time, and session length are required.");
+  if (!hasSchedule && !disableToggle && !liveToggle) throw new Error("Date, time, and session length are required.");
 
   if (hasSchedule) {
     time.date = date;
@@ -1730,6 +2076,14 @@ async function updateTime(data) {
     }
   }
   if (disableToggle) time.signupsDisabled = Boolean(data.signupsDisabled);
+  if (data.liveOverride === true || data.liveOverride === false) {
+    time.liveOverride = Boolean(data.liveOverride);
+    if (time.liveOverride) time.liveBlocked = false;
+  }
+  if (data.liveBlocked === true || data.liveBlocked === false) {
+    time.liveBlocked = Boolean(data.liveBlocked);
+    if (time.liveBlocked) time.liveOverride = false;
+  }
   if (data.convertYesToMaybe) {
     time.signupsDisabled = false;
     for (const signup of session.signups || []) {
@@ -1902,6 +2256,7 @@ function publicPcs(adventure, users, viewerEmail = "") {
   const handles = new Map(users.map((user) => [user.email, user.handle]));
   const tokens = new Map(users.map((user) => [user.email, user.tokenColor]));
   const viewer = normalizeEmail(viewerEmail);
+  const gmViewer = Boolean(viewer && adventureGm(adventure) === viewer);
   const rows = [];
   for (const pack of adventure.wgSheets || []) {
     const handle = handles.get(pack.email) || "";
@@ -1912,7 +2267,7 @@ function publicPcs(adventure, users, viewerEmail = "") {
         ...publicSheet(sheet, handle),
         tokenColor: tokenColor === 0 || tokenColor ? tokenColor : ""
       };
-      if (isPrivateCharacterSheet(sheet) && normalizeEmail(pack.email) !== viewer) {
+      if (isPrivateCharacterSheet(sheet) && normalizeEmail(pack.email) !== viewer && !gmViewer) {
         delete row.privateExportName;
       }
       rows.push(row);
@@ -2097,15 +2452,30 @@ async function excludePartyPc(data) {
   const parsed = privateExportName ? null : parseWgSheetUrl(data.url);
   if (!privateExportName && !parsed) throw new Error("bad_sheet_url");
   const adventure = await liveAdventure();
-  const pack = (adventure.wgSheets || []).find((item) => item.email === user.email);
-  const sheet = (pack?.sheets || []).find((item) => {
-    if (privateExportName) return isPrivateCharacterSheet(item) && item.privateExportName === privateExportName;
-    return item.url === parsed.url;
-  });
-  if (!sheet) throw new Error("not_found");
-  sheet.inParty = false;
-  await writeAdventure(adventure);
+  const gm = adventureGm(adventure) === user.email;
   const users = await readJson("users");
+  const handles = new Map(users.map((item) => [item.email, item.handle]));
+  const wantedHandle = normalizeHandle(data.handle);
+  let packs = (adventure.wgSheets || []).filter((item) => {
+    if (!gm && normalizeEmail(item.email) !== user.email) return false;
+    if (gm && wantedHandle) return normalizeHandle(handles.get(item.email) || "") === wantedHandle;
+    return true;
+  });
+  if (gm && wantedHandle && !packs.length) packs = adventure.wgSheets || [];
+  const matches = [];
+  for (const pack of packs) {
+    for (const item of pack.sheets || []) {
+      if (privateExportName) {
+        if (isPrivateCharacterSheet(item) && item.privateExportName === privateExportName) matches.push(item);
+        continue;
+      }
+      const itemUrl = parseWgSheetUrl(item.url)?.url || item.url;
+      if (itemUrl === parsed.url) matches.push(item);
+    }
+  }
+  if (!matches.length) throw new Error("not_found");
+  for (const sheet of matches) sheet.inParty = false;
+  await writeAdventure(adventure);
   return { user: publicUser(user, adventure), pcs: publicPcs(adventure, users, user.email) };
 }
 
@@ -2692,6 +3062,148 @@ async function writePromote(data) {
   await writeAdventure(adventure);
 }
 
+function discordWebhookPattern() {
+  return /^https:\/\/(?:discord|discordapp)\.com\/api\/webhooks\/\d+\/[\w-]+/i;
+}
+
+async function publicComms(req) {
+  const adventure = await liveAdventure();
+  const comms = mergeComms(adventure.comms);
+  const promote = mergePromote(adventure.promote);
+  const webhook = resolveWebhook(promote.settings.discordWebhookUrl, "");
+  const offsets = reminderOffsetsMinutes(
+    comms.reminders.firstHoursBefore,
+    comms.reminders.intervalValue,
+    comms.reminders.intervalUnit
+  );
+  const zoneIana = await zoneIanaMap();
+  const desired = desiredPlayerCount(adventure);
+  const now = Date.now();
+  const upcoming = [];
+  for (const time of adventure.times || []) {
+    if (!timeScheduledToPlay(adventure, time, desired)) continue;
+    const start = wallTimeToUtc(time.date, time.time, time.timezone || "Pacific", zoneIana);
+    const startMs = start?.getTime?.();
+    if (!startMs || startMs <= now) continue;
+    const key = reminderSentKey(time.id, startMs);
+    const sent = new Set(comms.reminders.sent[key] || []);
+    const pings = reminderFireAts(startMs, offsets)
+      .filter((_, index) => !sent.has(offsets[index]))
+      .map((at) => new Date(at).toISOString());
+    upcoming.push({
+      timeId: time.id,
+      when: formatWhen(time),
+      startIso: new Date(startMs).toISOString(),
+      pings
+    });
+  }
+  upcoming.sort((a, b) => String(a.startIso).localeCompare(String(b.startIso)));
+  return {
+    reminders: {
+      enabled: comms.reminders.enabled,
+      firstHoursBefore: comms.reminders.firstHoursBefore,
+      intervalValue: comms.reminders.intervalValue,
+      intervalUnit: comms.reminders.intervalUnit,
+      body: comms.reminders.body
+    },
+    webhookConfigured: discordWebhookPattern().test(webhook),
+    webhookHint: redactWebhook(webhook),
+    upcoming
+  };
+}
+
+async function saveComms(body, req) {
+  const adventure = await liveAdventure();
+  const current = mergeComms(adventure.comms);
+  const enabled = body?.enabled === true || body?.enabled === "yes" || body?.enabled === "true";
+  adventure.comms = mergeComms({
+    reminders: {
+      enabled,
+      firstHoursBefore: body?.firstHoursBefore,
+      intervalValue: body?.intervalValue,
+      intervalUnit: body?.intervalUnit,
+      body: body?.body != null ? body.body : current.reminders.body,
+      sent: current.reminders.sent
+    }
+  });
+  await writeAdventure(adventure);
+  return publicComms(req);
+}
+
+async function reminderMessageBody(adventure, time, req, template) {
+  const vars = {
+    ...adventureVars(publicSession(adventure)),
+    signupUrl: signupUrlFor(req || { headers: {} }, "discord"),
+    discordInvite: discordInviteUrl,
+    when: formatWhen(time) || "the scheduled session"
+  };
+  return fillPlaceholders(template || DEFAULT_REMINDER_BODY, vars);
+}
+
+async function testCommsReminder(body, req) {
+  const adventure = await liveAdventure();
+  const comms = mergeComms(adventure.comms);
+  const promote = mergePromote(adventure.promote);
+  const webhook = resolveWebhook(promote.settings.discordWebhookUrl, body?.webhookUrl);
+  if (!discordWebhookPattern().test(webhook)) throw new Error("invalid_json");
+  const desired = desiredPlayerCount(adventure);
+  const slot = (adventure.times || []).find((time) => timeScheduledToPlay(adventure, time, desired))
+    || (adventure.times || [])[0]
+    || { date: "", time: "", timezone: "" };
+  const content = await reminderMessageBody(adventure, slot, req, body?.body || comms.reminders.body);
+  await discordWebhookPost(webhook, content, "Session reminder");
+  return { ok: true, ...(await publicComms(req)) };
+}
+
+async function runSessionReminders() {
+  const adventure = await liveAdventure();
+  const comms = mergeComms(adventure.comms);
+  if (!comms.reminders.enabled) return;
+  const promote = mergePromote(adventure.promote);
+  const webhook = resolveWebhook(promote.settings.discordWebhookUrl, "");
+  if (!discordWebhookPattern().test(webhook)) return;
+  const offsets = reminderOffsetsMinutes(
+    comms.reminders.firstHoursBefore,
+    comms.reminders.intervalValue,
+    comms.reminders.intervalUnit
+  );
+  if (!offsets.length) return;
+  const zoneIana = await zoneIanaMap();
+  const desired = desiredPlayerCount(adventure);
+  const nowMs = Date.now();
+  let changed = false;
+  for (const time of adventure.times || []) {
+    if (!timeScheduledToPlay(adventure, time, desired)) continue;
+    const start = wallTimeToUtc(time.date, time.time, time.timezone || "Pacific", zoneIana);
+    const startMs = start?.getTime?.();
+    if (!startMs || startMs <= nowMs) continue;
+    const key = reminderSentKey(time.id, startMs);
+    if (!Array.isArray(comms.reminders.sent[key])) comms.reminders.sent[key] = [];
+    const sent = comms.reminders.sent[key];
+    for (const offset of offsets) {
+      if (sent.includes(offset)) continue;
+      if (!shouldFireReminder({ nowMs, startMs, offsetMinutes: offset, alreadySent: false })) continue;
+      const content = await reminderMessageBody(adventure, time, null, comms.reminders.body);
+      sent.push(offset);
+      changed = true;
+      adventure.comms = comms;
+      await writeAdventure(adventure);
+      try {
+        await discordWebhookPost(webhook, content, "Session reminder");
+      } catch (error) {
+        comms.reminders.sent[key] = sent.filter((item) => item !== offset);
+        adventure.comms = comms;
+        await writeAdventure(adventure);
+        throw error;
+      }
+    }
+  }
+  if (changed) {
+    adventure.comms = comms;
+    await writeAdventure(adventure);
+  }
+}
+
 function siteBaseUrl(req) {
   const fromEnv = String(process.env.PUBLIC_SITE_URL || "").trim().replace(/\/$/, "");
   if (fromEnv) return fromEnv;
@@ -2997,13 +3509,13 @@ async function deletePromotePost(id, forget, req) {
   return { post: publicPost(post), promote: await publicPromote(req) };
 }
 
-async function discordWebhookPost(webhook, content) {
+async function discordWebhookPost(webhook, content, embedTitle) {
   const response = await fetch(`${webhook}?wait=true`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       content,
-      embeds: [{ title: "Looking for players" }]
+      embeds: [{ title: embedTitle || "Looking for players" }]
     })
   });
   const data = await response.json().catch(() => ({}));
@@ -3111,16 +3623,66 @@ async function redditDelete(thingId) {
   await redditForm("/api/del", { id: thingId });
 }
 
-function createHandle(users) {
-  for (let i = 0; i < 80; i += 1) {
-    const handle = `${pick(adjectives)}-${pick(nouns)}`;
-    if (!users.some((user) => user.handle === handle)) return handle;
-  }
-  return `${pick(adjectives)}-${pick(nouns)}-${crypto.randomInt(100, 999)}`;
+async function loadHandleKeylist(users) {
+  const keylist = handleKeylist.coerceKeylist(await readJson("handleKeylist"));
+  const rotation = keylist.rotation;
+  handleKeylist.seedFromUsers(keylist, users || []);
+  if (keylist.rotation !== rotation) await writeJson("handleKeylist", keylist);
+  return keylist;
 }
 
-function pick(items) {
-  return items[crypto.randomInt(0, items.length)];
+async function sheetInitialsExcept(exceptEmail) {
+  const adventure = await liveAdventure();
+  const skip = normalizeEmail(exceptEmail);
+  return new Set(
+    (adventure.signups || [])
+      .filter((signup) => signup.email !== skip)
+      .map((signup) => handleKeylist.handleInitials(signup.handle))
+      .filter(Boolean)
+  );
+}
+
+async function renameHandleOnAdventures(email, handle) {
+  const normalized = normalizeEmail(email);
+  const nextHandle = handleKeylist.normalizeHandle(handle);
+  if (!normalized || !nextHandle) return;
+  const names = await fs.readdir(adventuresDir);
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    const adventure = JSON.parse(await fs.readFile(path.join(adventuresDir, name), "utf8"));
+    let changed = false;
+    for (const signup of adventure.signups || []) {
+      if (signup.email !== normalized) continue;
+      signup.handle = nextHandle;
+      changed = true;
+    }
+    if (changed) await writeAdventure(adventure);
+  }
+  const questionnaireData = await readQuestionnaire();
+  let qChanged = false;
+  for (const response of questionnaireData.responses || []) {
+    if (response.email !== normalized) continue;
+    response.handle = nextHandle;
+    qChanged = true;
+  }
+  if (qChanged) await writeQuestionnaire(questionnaireData);
+}
+
+async function suggestHandles(count = 4, source, { exceptEmail } = {}) {
+  const mode = handleKeylist.normalizeSource(source);
+  await handleKeylist.ensurePools(mode);
+  const users = await readJson("users");
+  const keylist = await loadHandleKeylist(users);
+  return handleKeylist.createHandles(keylist, users, count, {
+    source: mode,
+    initials: await sheetInitialsExcept(exceptEmail)
+  });
+}
+
+async function rememberHandleParts(handle) {
+  const keylist = handleKeylist.coerceKeylist(await readJson("handleKeylist"));
+  handleKeylist.recordHandle(keylist, handle);
+  await writeJson("handleKeylist", keylist);
 }
 
 function loadEnv() {
@@ -3151,7 +3713,16 @@ function passwordsMatch(given, expected) {
 }
 
 async function yesEmails() {
-  const signups = (await liveAdventure()).signups || [];
+  const adventure = await liveAdventure();
+  const gm = adventureGm(adventure);
+  const signups = adventure.signups || [];
+  const users = await readJson("users");
+  const discordByEmail = new Map(
+    (Array.isArray(users) ? users : []).map((user) => [
+      normalizeEmail(user.email),
+      String(user.discord || "").trim()
+    ])
+  );
   const seen = new Set();
   const emails = [];
   for (const signup of signups) {
@@ -3160,7 +3731,9 @@ async function yesEmails() {
     seen.add(signup.email);
     emails.push({
       email: signup.email,
-      handle: signup.handle || ""
+      handle: signup.handle || "",
+      discord: String(signup.discord || discordByEmail.get(normalizeEmail(signup.email)) || "").trim(),
+      gm: normalizeEmail(signup.email) === gm
     });
   }
   emails.sort((a, b) => a.handle.localeCompare(b.handle) || a.email.localeCompare(b.email));
@@ -3170,9 +3743,10 @@ async function yesEmails() {
 async function adminSelfEmail() {
   const fromEnv = normalizeEmail(process.env.ADMIN_EMAIL);
   if (fromEnv) return fromEnv;
-  const session = await liveAdventure();
-  const created = (session.times || []).map((time) => normalizeEmail(time.createdBy)).find(Boolean);
-  return created || "";
+  // Fall back to the GM rather than re-deriving from slot creators, so this stays
+  // in step with a transfer. This is only a default "from" address; admin access
+  // itself is the password, never the GM role.
+  return adventureGm(await liveAdventure());
 }
 
 async function leadingYesSlot() {

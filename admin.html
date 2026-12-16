@@ -24,6 +24,7 @@
       <button type="button" class="admin-tab" data-tab="setup">Setup</button>
       <button type="button" class="admin-tab" data-tab="party">Party</button>
       <button type="button" class="admin-tab" data-tab="discord">Discord</button>
+      <button type="button" class="admin-tab" data-tab="comms">Comms</button>
       <button type="button" class="admin-tab" data-tab="promote">Promote</button>
       <button type="button" class="admin-tab" data-tab="questionnaire">Questionnaire</button>
       <button type="button" class="admin-tab" data-tab="reading">Reading</button>
@@ -33,7 +34,7 @@
       <form class="adventure-summary" id="sessionLinksForm">
         <p class="form-actions setup-amba-mode" role="group" aria-label="AMBA source">
           <button class="button primary" id="connectAmba" type="button">Connect to AMBA</button>
-          <button class="button secondary" id="refreshAmba" type="button">Refresh</button>
+          <button class="button secondary" id="refreshAmba" type="button" disabled>Refresh</button>
           <button class="button secondary" id="manualAmba" type="button">Manual AMBA</button>
           <button class="button secondary" id="writeManual" type="button">Manual</button>
           <span class="status-pill status-pill--off" id="ambaStatus" aria-live="polite">Not connected</span>
@@ -45,7 +46,7 @@
             <input id="adventureName" type="text" readonly disabled>
             <select id="adventureSelect" hidden></select>
           </label>
-          <p class="form-note" id="adventurePickerNote" hidden>Published AMBA modules. Pick one and the summary, player hook, and module details are added for you.</p><p class="form-note" id="adventurePickerMeta" hidden></p>
+          <p class="form-note" id="adventurePickerNote" hidden>Published AMBA modules. Pick one and the summary and player-hook links are added for you.</p>
         </div>
         <div class="setup-identity-fields">
           <label>
@@ -57,8 +58,6 @@
             <textarea id="setupAdventureSubtitle" rows="3" spellcheck="true" readonly disabled></textarea>
           </label>
         </div>
-        <label>Video URL <input id="setupVideoUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://…"></label>
-        <p class="form-note">Leave blank to show an empty video frame. Add a YouTube, Vimeo, or direct video URL later.</p>
         <div id="ambaLinkedFields">
         <div class="adventure-summary-form">
           <div class="adventure-summary-field">
@@ -178,6 +177,43 @@
         </div>
         <p class="form-note" id="adminDiscordHostNote" aria-live="polite"></p>
       </div>
+    </section>
+    <section class="doc admin-tab-panel" id="panelComms" hidden>
+      <form class="promote-card" id="commsRemindersForm">
+        <h2>Session reminders</h2>
+        <p>Channel posts to the Discord webhook saved on Promote. Only sessions that are already scheduled to play are pinged. Messages are not sent at start time.</p>
+        <label class="comms-rule-line">
+          Send reminder Discord messages before the event?
+          <select id="commsRemindersEnabled" name="enabled">
+            <option value="no">No</option>
+            <option value="yes">Yes</option>
+          </select>
+        </label>
+        <div id="commsRuleFields" hidden>
+          <p class="comms-rule">
+            Send the first message
+            <input id="commsFirstHours" name="firstHoursBefore" type="number" min="1" max="168" step="1" value="4">
+            hours before the start of the event, then send one every
+            <input id="commsIntervalValue" name="intervalValue" type="number" min="1" max="10080" step="1" value="2">
+            <select id="commsIntervalUnit" name="intervalUnit">
+              <option value="hours">hours</option>
+              <option value="minutes">minutes</option>
+            </select>
+            until the start of the event.
+          </p>
+          <label>Reminder message
+            <textarea id="commsReminderBody" name="body" rows="5"></textarea>
+          </label>
+          <p class="form-note">Placeholders: {{adventureTitle}}, {{when}}, {{signupUrl}}. Uses the Promote Discord webhook.</p>
+        </div>
+        <p class="form-note" id="commsWebhookNote"></p>
+        <p class="form-note" id="commsUpcomingPreview"></p>
+        <p class="form-actions">
+          <button class="button primary" type="submit">Save reminders</button>
+          <button class="button secondary" type="button" id="commsTestSend">Send test</button>
+        </p>
+        <p class="form-note" id="commsRemindersNote" aria-live="polite"></p>
+      </form>
     </section>
     <section class="doc admin-tab-panel" id="panelUsers" hidden>
       <p class="form-note" id="usersNote">Loading…</p>

@@ -12,6 +12,7 @@ const {
   applyImport,
   loadRuntime
 } = require("../lib/runtime-backup");
+const { mergeComms } = require("../lib/comms-reminders");
 
 function sampleState() {
   const timeId = "1d37e84a-a4f5-47b1-a91e-def587e61cfd";
@@ -130,7 +131,8 @@ function sampleState() {
           },
           settings: { redditSubreddit: "lfg", discordWebhookUrl: "" },
           posts: []
-        }
+        },
+        comms: mergeComms(null)
       },
       {
         id: "empty-table",
@@ -173,7 +175,8 @@ function sampleState() {
           },
           settings: { redditSubreddit: "lfg", discordWebhookUrl: "" },
           posts: []
-        }
+        },
+        comms: mergeComms(null)
       }
     ],
     feedback: [

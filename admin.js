@@ -37,7 +37,6 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
     const adventureSelect = q("#adventureSelect");
     const adventureName = q("#adventureName");
     const adventurePickerNote = q("#adventurePickerNote");
-    const adventurePickerMeta = q("#adventurePickerMeta");
     const sessionLinksToggle = q("#sessionLinksToggle");
     const sessionLinksNote = q("#sessionLinksNote");
     const ambaConnectNote = q("#ambaConnectNote");
@@ -45,7 +44,6 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
     const manualWritePanel = q("#manualWritePanel");
     const setupAdventureTitle = q("#setupAdventureTitle");
     const setupAdventureSubtitle = q("#setupAdventureSubtitle");
-    const setupVideoUrl = q("#setupVideoUrl");
     const manualHook = q("#manualHook");
     const manualHookToolbar = q("#manualHookToolbar");
     if (window.attachMarkdownToolbar) window.attachMarkdownToolbar(manualHookToolbar, manualHook);
@@ -64,7 +62,6 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
     }
     let linksEditing = false;
     let ambaModules = null;
-    let ambaConnectedOrigin = "";
     let liveAmbaModuleId = "";
     let setupMode = "connect";
     let lastAdventureData = null;
@@ -75,7 +72,7 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
     const defaultTemplates = {
       reddit: {
         title: "[Online] [PF2e] looking for {{players}} players — {{adventureTitle}}",
-        body: "We're looking for players for **{{adventureTitle}}** ({{scope}}, {{playFormat}} Pathfinder 2e). Characters in the Character Management tab, map in VTT, prep in Campaign Notes, voice on Discord.\n\n**{{hookTitle}}**\n{{hook}}\n\n{{when}}\n\nSign up on the test site (email login, no AMBA account):\n{{signupUrl}}\n\nDiscord: {{discordInvite}}"
+        body: "We're looking for players for **{{adventureTitle}}** ({{scope}}, {{playFormat}} Pathfinder 2e). Sheets in Wanderer's Guide, map in Owlbear, prep in AMBA, voice on Discord.\n\n**{{hookTitle}}**\n{{hook}}\n\n{{when}}\n\nSign up on the test site (email login, no AMBA account):\n{{signupUrl}}\n\nDiscord: {{discordInvite}}"
       },
       discord: {
         body: "Looking for players for **{{adventureTitle}}** — {{hookTitle}}.\n{{hookShort}}\n\nSign up on the test site (join list, not an AMBA login):\n{{signupUrl}}\n\n{{when}}"
@@ -132,7 +129,7 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
       el.classList.toggle("status-pill--on", connected);
       el.classList.toggle("status-pill--off", !connected);
       const refreshBtn = q("#refreshAmba");
-      if (refreshBtn) refreshBtn.disabled = false;
+      if (refreshBtn) refreshBtn.disabled = !connected;
     }
 
     function setAmbaConnectNote(message) {
@@ -312,23 +309,6 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
       syncTitleSubtitleFields();
     }
 
-    function fillAmbaModuleMeta(module) {
-      if (!adventurePickerMeta) return;
-      if (!module) {
-        adventurePickerMeta.hidden = true;
-        adventurePickerMeta.textContent = "";
-        return;
-      }
-      const details = [
-        module.levelRange ? `Levels ${module.levelRange}` : "",
-        module.setting || "",
-        module.ruleset ? String(module.ruleset).toUpperCase() : "",
-        Number.isFinite(module._count?.containers) ? `${module._count.containers} sections` : "",
-        Number.isFinite(module._count?.pcs) ? `${module._count.pcs} characters` : ""
-      ].filter(Boolean);
-      adventurePickerMeta.hidden = !details.length;
-      adventurePickerMeta.textContent = details.join(" · ");
-    }
     function fillAmbaModuleSelect(modules, selectedId) {
       adventureSelect.replaceChildren();
       for (const module of modules) {
@@ -341,7 +321,6 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
       adventureSelect.dataset.source = "amba";
       adventureSelect.dataset.liveId = selectedId || "";
       adventureSelect.disabled = !modules.length;
-      fillAmbaModuleMeta(modules.find((module) => module.id === selectedId) || null);
       syncAdventurePicker();
     }
 
@@ -353,18 +332,6 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
         : `This page talks to AMBA at ${origin}, which trusts amba-play and amba-test. Log in to AMBA, then try Connect to AMBA again. Or use Manual AMBA to paste the two links.`;
     }
 
-    async function fetchAmbaModuleDetails(origin, module) {
-      if (!module?.id || (module.playerHookUrl && module.adventureSummaryUrl)) return module;
-      try {
-        const response = await fetch(`${origin}/api/modules/${encodeURIComponent(module.id)}`, { credentials: "include", mode: "cors", headers: { accept: "application/json" } });
-        if (!response.ok || !(response.headers.get("content-type") || "").includes("json")) return module;
-        const detail = await response.json();
-        const source = detail.module || detail;
-        return { ...module, ...source };
-      } catch {
-        return module;
-      }
-    }
     function ambaLoginHint(detail) {
       setAmbaConnectNote(detail || ambaConnectCopy());
     }
@@ -397,7 +364,7 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
               continue;
             }
             if (!response.ok || !contentType.includes("json")) {
-              lastKind = response.status === 200 || contentType.includes("text/html") ? "auth" : "http";
+              lastKind = "http";
               continue;
             }
             matched = { origin, modules: parseAmbaModules(await response.json()) };
@@ -417,19 +384,13 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
           ambaLoginHint(`Could not reach AMBA API at /api/modules (not /app) via ${origins.join(" or ")}. Restart Adventure Maker so CORS allows ${location.origin}.`);
           return;
         }
-        ambaConnectedOrigin = matched.origin;
         ambaModules = matched.modules;
         setAmbaConnectionStatus(true);
         setSetupMode("connect", { silent: true });
         const selected = preferredAmbaModule(matched.modules);
         fillAmbaModuleSelect(matched.modules, selected?.id || "");
         if (selected) {
-          const detailed = await fetchAmbaModuleDetails(matched.origin, selected);
-          const index = matched.modules.findIndex((module) => module.id === selected.id);
-          if (index >= 0) matched.modules[index] = detailed;
-          ambaModules = matched.modules;
-          applyAmbaModule(detailed);
-          fillAmbaModuleMeta(detailed);
+          applyAmbaModule(selected);
         }
         setAmbaConnectNote(
           matched.modules.length
@@ -470,7 +431,7 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
         if (data.setupSource !== "manual") await connectToAmba({ restore: true });
         await loadPromote();
         const hash = location.hash.replace("#", "");
-        if (hash === "setup" || hash === "party" || hash === "discord" || hash === "promote" || hash === "backup" || hash === "questionnaire" || hash === "users" || hash === "reading") showTab(hash);
+        if (hash === "setup" || hash === "party" || hash === "discord" || hash === "comms" || hash === "promote" || hash === "backup" || hash === "questionnaire" || hash === "users" || hash === "reading") showTab(hash);
       } catch (error) {
         yesStatus.textContent = error.message || "Could not load yes emails.";
       }
@@ -483,7 +444,6 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
       liveAmbaModuleId = String(data.ambaModuleId || "").trim();
       syndicationUrl.value = data.syndicationUrl || "";
       playerHookUrl.value = data.playerHookUrl || "";
-      if (setupVideoUrl) setupVideoUrl.value = data.videoUrl || "";
       if (manualHook) manualHook.value = data.playerHookText || "";
       fillTitleSubtitleFrom({ title: data.title, subtitle: data.subtitle });
       refreshPreviews();
@@ -505,24 +465,101 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
 
       const header = document.createElement("div");
       header.className = "email-row email-head";
-      header.innerHTML = "<span>Handle</span><span>Email</span><span></span>";
+      header.innerHTML = "<span>Handle</span><span>Email</span><span>Discord</span><span></span>";
       yesList.append(header);
 
       for (const person of people) {
         const row = document.createElement("div");
         row.className = "email-row";
+        if (person.gm) row.classList.add("is-gm");
         const handle = document.createElement("span");
         handle.textContent = person.handle || "—";
+        if (person.gm) {
+          const badge = document.createElement("span");
+          badge.className = "gm-badge";
+          badge.textContent = "GM";
+          handle.append(" ", badge);
+        }
         const email = document.createElement("span");
         email.textContent = person.email;
+        const discord = document.createElement("span");
+        discord.textContent = person.discord || "—";
         const remove = document.createElement("button");
         remove.className = "button danger";
         remove.type = "button";
         remove.textContent = "Delete";
         remove.addEventListener("click", () => deleteEmail(person));
-        row.append(handle, email, remove);
+        row.addEventListener("contextmenu", (event) => {
+          event.preventDefault();
+          openGmRoleMenu(event, person);
+        });
+        row.append(handle, email, discord, remove);
         yesList.append(row);
       }
+    }
+
+    function closeGmRoleMenu() {
+      const menu = q("#gmRoleMenu");
+      if (menu) menu.hidden = true;
+    }
+
+    function ensureGmRoleMenu() {
+      let menu = q("#gmRoleMenu");
+      if (!menu) {
+        menu = document.createElement("div");
+        menu.id = "gmRoleMenu";
+        menu.className = "schedule-context-menu";
+        menu.hidden = true;
+        menu.setAttribute("role", "menu");
+        const item = document.createElement("button");
+        item.type = "button";
+        item.setAttribute("role", "menuitem");
+        item.textContent = "Assign GM role";
+        item.addEventListener("mousedown", (event) => event.preventDefault());
+        item.addEventListener("click", () => {
+          const handle = menu.dataset.handle || "";
+          closeGmRoleMenu();
+          if (handle) assignGmRole(handle);
+        });
+        menu.appendChild(item);
+        document.addEventListener("mousedown", (event) => {
+          if (!menu.contains(event.target)) closeGmRoleMenu();
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape") closeGmRoleMenu();
+        });
+        window.addEventListener("scroll", closeGmRoleMenu, true);
+      }
+      const host = menuHost();
+      if (menu.parentNode !== host) host.appendChild(menu);
+      return menu;
+    }
+
+    function openGmRoleMenu(event, person) {
+      const handle = String(person.handle || "").trim();
+      const menu = ensureGmRoleMenu();
+      const item = menu.querySelector("button");
+      menu.dataset.handle = handle;
+      item.disabled = !handle || Boolean(person.gm);
+      item.textContent = person.gm ? "Already the GM" : "Assign GM role";
+      menu.hidden = false;
+      menu.style.left = `${event.clientX}px`;
+      menu.style.top = `${event.clientY}px`;
+    }
+
+    async function assignGmRole(handle) {
+      const response = await fetch("/api/admin/assign-gm", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ handle })
+      });
+      if (!response.ok) {
+        copyNote.textContent = "Could not assign the GM role.";
+        return;
+      }
+      const data = await response.json();
+      fillAdmin(data);
+      copyNote.textContent = `${data.gmHandle || handle} is now the GM.`;
     }
 
     async function deleteEmail(person) {
@@ -562,7 +599,7 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
         when ? `We have critical mass for ${when}.` : "We have critical mass for a sit-down.",
         handles.length ? `Yes so far: ${handles.join(", ")}.` : "",
         "",
-        "A new way for GMs to play adventures: sheets in WG, the map in Owlbear, GM prep in AMBA. Bring two public characters; on Discord we'll pick four of eight to play.",
+        "An indie way for GMs to play adventures: sheets in WG, the map in Owlbear, GM prep in AMBA. Bring two public characters; on Discord we'll pick four of eight to play.",
         "",
         packet ? `Player packet: ${packet}` : "",
         `Signup: ${origin}/`,
@@ -675,6 +712,61 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
         discord: { body: expandTemplate(source.discord.body, discord) },
         facebook: { body: expandTemplate(source.facebook.body, facebook) }
       };
+    }
+
+    const DEFAULT_REMINDER_BODY = "Reminder: {{adventureTitle}} starts {{when}}.\n{{signupUrl}}";
+
+    function syncCommsRuleFields() {
+      const on = q("#commsRemindersEnabled")?.value === "yes";
+      const fields = q("#commsRuleFields");
+      if (fields) fields.hidden = !on;
+    }
+
+    function formatPingList(isoList) {
+      return (isoList || []).map((iso) => {
+        const date = new Date(iso);
+        if (Number.isNaN(date.getTime())) return iso;
+        return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      }).join(" and ");
+    }
+
+    function fillComms(data) {
+      const rem = data?.reminders || {};
+      const enabled = q("#commsRemindersEnabled");
+      const first = q("#commsFirstHours");
+      const interval = q("#commsIntervalValue");
+      const unit = q("#commsIntervalUnit");
+      const body = q("#commsReminderBody");
+      if (enabled) enabled.value = rem.enabled ? "yes" : "no";
+      if (first) first.value = String(rem.firstHoursBefore || 4);
+      if (interval) interval.value = String(rem.intervalValue || 2);
+      if (unit) unit.value = rem.intervalUnit === "minutes" ? "minutes" : "hours";
+      if (body && !body.value) body.value = rem.body || DEFAULT_REMINDER_BODY;
+      if (body && rem.body) body.value = rem.body;
+      const webhookNote = q("#commsWebhookNote");
+      if (webhookNote) {
+        webhookNote.textContent = data?.webhookConfigured
+          ? `Discord webhook ready (${data.webhookHint || "saved"}).`
+          : "Save a Discord webhook on the Promote tab first.";
+      }
+      const preview = q("#commsUpcomingPreview");
+      if (preview) {
+        const next = (data?.upcoming || [])[0];
+        if (!next) preview.textContent = "No scheduled-to-play session in the future, so nothing will ping yet.";
+        else if (!next.pings?.length) preview.textContent = `Next scheduled session: ${next.when}. No remaining pings before start (already sent or the window was missed).`;
+        else preview.textContent = `Next scheduled session: ${next.when} · will ping at ${formatPingList(next.pings)}.`;
+      }
+      syncCommsRuleFields();
+    }
+
+    async function loadComms() {
+      try {
+        const data = await promoteFetch("/api/admin/comms", { headers: headers() });
+        fillComms(data);
+      } catch (error) {
+        const note = q("#commsRemindersNote");
+        if (note) note.textContent = error.message;
+      }
     }
 
     async function loadPromote() {
@@ -1398,7 +1490,6 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
           title: setupAdventureTitle?.value || "",
           subtitle: displayAdventureSubtitle(setupAdventureSubtitle?.value),
           playerHookText: manualHook?.value || "",
-          videoUrl: setupVideoUrl?.value || "",
         })
       });
       const data = await response.json().catch(() => ({}));
@@ -1423,7 +1514,6 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
         body: JSON.stringify({
           syndicationUrl: syndicationUrl.value,
           playerHookUrl: playerHookUrl.value,
-          videoUrl: setupVideoUrl?.value || "",
           ...(module ? { ambaModuleId: module.id } : {}),
           title: displayAdventureTitle(setupAdventureTitle?.value) || displayAdventureTitle(module?.title) || undefined,
           subtitle: displayAdventureSubtitle(setupAdventureSubtitle?.value ?? module?.subtitle)
@@ -1452,7 +1542,6 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
       if (!id || id === previous || adventureSelect.dataset.source !== "amba") return;
       const module = ambaModules?.find((item) => item.id === id);
       applyAmbaModule(module);
-      fillAmbaModuleMeta(module);
       liveAmbaModuleId = id;
       adventureSelect.dataset.liveId = id;
       if (setupMode === "write") {
@@ -1469,7 +1558,11 @@ window.mountAmbaAdmin = function mountAmbaAdmin(root, options = {}) {
 
     q("#connectAmba")?.addEventListener("click", () => connectToAmba());
     q("#refreshAmba")?.addEventListener("click", async () => {
-sessionLinksNote.textContent = "Checking AMBA login and refreshing published modules…";
+      if (!ambaModules) {
+        sessionLinksNote.textContent = "Connect to AMBA first. Refresh needs the AMBA API.";
+        return;
+      }
+      sessionLinksNote.textContent = "Refreshing published modules and syndication…";
       await connectToAmba();
       if (!ambaModules) return;
       try {
@@ -1778,6 +1871,45 @@ sessionLinksNote.textContent = "Checking AMBA login and refreshing published mod
       }
     });
 
+    q("#commsRemindersEnabled")?.addEventListener("change", syncCommsRuleFields);
+    q("#commsRemindersForm")?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const note = q("#commsRemindersNote");
+      if (note) note.textContent = "Saving…";
+      try {
+        const data = await promoteFetch("/api/admin/comms", {
+          method: "PUT",
+          headers: headers(),
+          body: JSON.stringify({
+            enabled: q("#commsRemindersEnabled")?.value === "yes",
+            firstHoursBefore: q("#commsFirstHours")?.value,
+            intervalValue: q("#commsIntervalValue")?.value,
+            intervalUnit: q("#commsIntervalUnit")?.value,
+            body: q("#commsReminderBody")?.value
+          })
+        });
+        fillComms(data);
+        if (note) note.textContent = "Reminders saved.";
+      } catch (error) {
+        if (note) note.textContent = error.message;
+      }
+    });
+    q("#commsTestSend")?.addEventListener("click", async () => {
+      const note = q("#commsRemindersNote");
+      if (note) note.textContent = "Sending test…";
+      try {
+        const data = await promoteFetch("/api/admin/comms/test", {
+          method: "POST",
+          headers: headers(),
+          body: JSON.stringify({ body: q("#commsReminderBody")?.value })
+        });
+        fillComms(data);
+        if (note) note.textContent = "Test message posted to Discord.";
+      } catch (error) {
+        if (note) note.textContent = error.message;
+      }
+    });
+
 
     const titles = {
       yes: ["Emails that said yes", "Open a draft with yes players on BCC so they cannot see each other. You are on CC."],
@@ -1785,6 +1917,7 @@ sessionLinksNote.textContent = "Checking AMBA login and refreshing published mod
       setup: ["Setup", "Connect to AMBA, paste syndication links, or write a manual markdown hook for signup."],
       party: ["Party", "Set max party PC slots, how many will play, and how many PCs each player can put forward."],
       discord: ["Discord", "Choose Chaos Goblins, AMBA, or paste a Discord URL. This updates the public Discord page widget."],
+      comms: ["Comms", "Discord reminders for sessions that are already scheduled to play. Channel posts use the Promote webhook."],
       promote: ["Promote", "Push looking-for-players posts. Every template sends people back here to sign up."],
       questionnaire: ["Questionnaire", "Build player questions and review submitted answers."],
       reading: ["Reading", "Links players should look at before the table. AMBA syndication pages get a handout-style preview."],
@@ -1960,6 +2093,7 @@ sessionLinksNote.textContent = "Checking AMBA login and refreshing published mod
         setup: q("#panelSetup"),
         party: q("#panelParty"),
         discord: q("#panelDiscord"),
+        comms: q("#panelComms"),
         promote: q("#panelPromote"),
         questionnaire: q("#panelQuestionnaire"),
         reading: q("#panelReading"),
@@ -1985,6 +2119,7 @@ sessionLinksNote.textContent = "Checking AMBA login and refreshing published mod
       if (tab === "questionnaire") loadQuestionnaire();
       if (tab === "reading") loadReading();
       if (tab === "discord") loadAdminDiscord();
+      if (tab === "comms") loadComms();
       if (tab === "party") loadAdminPartySlots();
     }
     q("#adminMaxPartyPcs")?.addEventListener("input", syncAdminPartySliders);

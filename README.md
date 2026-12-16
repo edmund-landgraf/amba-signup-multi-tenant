@@ -2,7 +2,7 @@
 
 Community-hosted signup and session pages for tabletop adventures.
 
-This repo contains a copied AMBA signup core plus a new multi-tenant harness. All implementation work happens here; `D:\repos\edmund-landgraf\amba-test` is reference/source only.
+This repo contains a copied AMBA signup core plus a new multi-tenant harness. All implementation work happens here; `amba-test` is reference/source only. The core was last refreshed from `amba-test` at `502c9a2` (16 Sep 2026).
 
 ## MVP
 

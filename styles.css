@@ -104,7 +104,9 @@ a {
 .site-header {
   position: sticky;
   top: 0;
-  z-index: 60;
+  z-index: 100;
+  isolation: isolate;
+  overflow: visible;
   width: 100%;
   min-height: 78px;
   padding: 14px 0;
@@ -174,6 +176,7 @@ nav a[aria-current="page"] {
 
 .account-menu {
   position: relative;
+  z-index: 61;
 }
 
 .theme-toggle {
@@ -231,10 +234,9 @@ nav a[aria-current="page"] {
 }
 
 .settings-menu {
-  position: absolute;
-  top: calc(100% + 12px);
-  right: 0;
-  z-index: 20;
+  position: fixed;
+  z-index: 200;
+  pointer-events: auto;
   width: 230px;
   padding: 8px;
   border: 1px solid rgba(31, 79, 67, 0.14);
@@ -363,11 +365,22 @@ main:has(.doc) .lede {
   margin: 10px 0 0;
 }
 
+.hero-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  flex: 0 0 auto;
+  min-width: 8.75rem;
+}
+
 .hero .button {
   position: relative;
-  z-index: 2;
+  z-index: 6;
   margin-top: 2px;
   flex: 0 0 auto;
+  pointer-events: auto;
+  align-self: flex-end;
 }
 
 .hosted-by {
@@ -674,12 +687,37 @@ h3 {
   margin: 0 0 8px;
 }
 
+.gm-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--gold);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1;
+  transform: translateY(-1px);
+}
+
+.gm-key-ring {
+  width: 11px;
+  height: 11px;
+  border: 1.5px dotted var(--gold);
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
 .band-heading-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
   margin-left: auto;
+}
+
+.band-heading-actions .schedule-view-toggle {
+  margin: 0;
 }
 
 .jump-link {
@@ -1413,12 +1451,44 @@ dialog.markdown-popout-dialog::backdrop {
   cursor: pointer;
 }
 
-.player-hook-parchment input {
+.player-hook-parchment input,
+.schedule-view-toggle input {
   width: auto;
   margin: 0;
   padding: 0;
   box-shadow: none;
   accent-color: var(--accent-strong);
+}
+
+.schedule-view-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0 0 4px;
+  padding: 0;
+  border: 0;
+}
+
+.schedule-view-toggle legend {
+  float: left;
+  width: auto;
+  margin: 0 10px 0 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.schedule-view-toggle label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .player-hook-toggle {
@@ -1598,10 +1668,18 @@ dialog.markdown-popout-dialog::backdrop {
 }
 
 #scheduler {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  overflow: hidden;
   min-height: 480px;
 }
 
 .scheduler-grid {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  overflow: hidden;
   height: 420px;
   width: 100%;
   --ag-row-height: 72px;
@@ -1665,6 +1743,7 @@ dialog.markdown-popout-dialog::backdrop {
 
 .status-table tbody td {
   width: 18%;
+  overflow: visible;
 }
 
 .status-table tbody td:nth-child(2) {
@@ -1683,6 +1762,7 @@ dialog.markdown-popout-dialog::backdrop {
   justify-content: center;
   gap: 3px;
   cursor: default;
+  overflow: visible;
 }
 
 .status-table .grid-avatar {
@@ -1753,6 +1833,7 @@ dialog.markdown-popout-dialog::backdrop {
   display: flex;
   align-items: center;
   line-height: 1.3;
+  overflow: hidden;
 }
 
 .schedule-context-menu {
@@ -1795,12 +1876,14 @@ dialog.markdown-popout-dialog::backdrop {
 }
 
 .vote-cell {
-  display: grid;
-  grid-auto-flow: column;
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  justify-content: start;
+  justify-content: flex-start;
   align-items: center;
-  height: 100%;
+  align-content: center;
+  width: 100%;
+  min-width: 0;
   cursor: pointer;
 }
 
@@ -1818,6 +1901,16 @@ dialog.markdown-popout-dialog::backdrop {
 
 .grid-avatar.mine {
   outline: 2px solid var(--gold);
+}
+
+/* Border on the token itself: collapsed glance cells clip overflow, so a
+   ::before ring outside the circle never shows. Not `outline`: .mine already
+   owns that, and the GM is usually looking at their own token. */
+.grid-avatar.is-gm {
+  position: relative;
+  margin: 2px;
+  box-sizing: border-box;
+  border: 2px dotted var(--gold);
 }
 
 .avatar-button[data-token="0"],
@@ -1867,11 +1960,13 @@ dialog.markdown-popout-dialog::backdrop {
   position: fixed;
   inset: 0;
   z-index: 40;
+  pointer-events: none;
 }
 
 .grid-context-menu {
   position: fixed;
   z-index: 41;
+  pointer-events: auto;
   margin: 0;
   padding: 6px;
   min-width: 160px;
@@ -1904,6 +1999,32 @@ dialog.markdown-popout-dialog::backdrop {
   cursor: not-allowed;
 }
 
+.grid-context-submenu {
+  position: relative;
+}
+
+.grid-context-submenu > button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.grid-context-submenu-list {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  z-index: 42;
+  padding: 6px;
+  min-width: 160px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid rgba(31, 79, 67, 0.18);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(28, 36, 48, 0.16);
+}
+
 .scheduler-grid .scheduler-row-disabled .ag-cell {
   opacity: 0.72;
 }
@@ -1923,14 +2044,62 @@ dialog.markdown-popout-dialog::backdrop {
 .session-status {
   font-weight: 700;
   font-size: 0.92em;
+  color: var(--muted);
+}
+
+.session-status.is-live {
+  color: var(--gold);
+}
+
+.live-countdown {
+  margin: 0;
+  padding: 7px 10px 8px;
+  border: 2px solid var(--gold);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+  text-align: center;
+  font-size: 0.82rem;
+  line-height: 1.2;
+}
+
+.live-countdown-kicker {
+  margin: 0 0 4px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.72em;
+  color: var(--muted);
+}
+
+.live-countdown ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-countdown li {
+  margin: 0;
+}
+
+.live-countdown strong {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.live-countdown.is-compact {
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.live-countdown-line {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.3;
 }
 
 .status-table tbody th .session-cell {
   height: auto;
-}
-
-.scheduler-grid .scheduler-row-live .ag-cell {
-  background: rgba(31, 79, 67, 0.08);
 }
 
 .status-table tr.is-signups-disabled th,
@@ -1940,7 +2109,29 @@ dialog.markdown-popout-dialog::backdrop {
 
 .status-table tr.is-scheduled-live th,
 .status-table tr.is-scheduled-live td {
-  background: rgba(31, 79, 67, 0.08);
+  border-top: 2px solid var(--gold);
+  border-bottom: 2px solid var(--gold);
+}
+
+.status-table tr.is-scheduled-live th:first-child {
+  border-left: 2px solid var(--gold);
+}
+
+.status-table tr.is-scheduled-live td:last-child {
+  border-right: 2px solid var(--gold);
+}
+
+.scheduler-grid .scheduler-row-live .ag-cell {
+  border-top: 2px solid var(--gold);
+  border-bottom: 2px solid var(--gold);
+}
+
+.scheduler-grid .scheduler-row-live .ag-cell:first-child {
+  border-left: 2px solid var(--gold);
+}
+
+.scheduler-grid .scheduler-row-live .ag-cell:last-child {
+  border-right: 2px solid var(--gold);
 }
 
 .edit-row {
@@ -2031,7 +2222,7 @@ pre {
 
 .email-row {
   display: grid;
-  grid-template-columns: minmax(8rem, 0.8fr) minmax(12rem, 1.4fr) auto;
+  grid-template-columns: minmax(8rem, 0.8fr) minmax(12rem, 1.4fr) minmax(8rem, 1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
@@ -2049,6 +2240,23 @@ pre {
   text-transform: uppercase;
   color: var(--muted);
   background: var(--sky);
+}
+
+.email-row:not(.email-head) {
+  cursor: context-menu;
+}
+
+.email-row .gm-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  vertical-align: middle;
 }
 
 .email-row .button {
@@ -2112,6 +2320,74 @@ pre {
 }
 
 .comm-choice input[type="radio"] {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+  accent-color: var(--accent-strong);
+}
+
+.handle-source {
+  margin: 12px 0 0;
+  padding: 12px;
+}
+
+.handle-source legend {
+  padding: 0 4px;
+}
+
+.handle-source-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+
+.handle-source-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.handle-source-list input[type="radio"] {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+  accent-color: var(--accent-strong);
+}
+
+.handle-choice {
+  margin: 8px 0 0;
+  padding: 12px;
+}
+
+.handle-choice legend {
+  padding: 0 4px;
+}
+
+.handle-choice-list {
+  display: grid;
+  gap: 8px;
+}
+
+.handle-choice-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.handle-discord {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  font-weight: 600;
+}
+
+.handle-choice-list input[type="radio"] {
   width: auto;
   margin: 0;
   padding: 0;
@@ -2270,6 +2546,23 @@ input:read-only {
 .promote-card textarea,
 .promote-card input {
   width: 100%;
+}
+
+.comms-rule,
+.comms-rule-line {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35em 0.45em;
+  line-height: 1.5;
+}
+
+.comms-rule input,
+.comms-rule select,
+.comms-rule-line select {
+  width: auto;
+  max-width: 8rem;
 }
 
 .promote-post-row {
@@ -2680,6 +2973,12 @@ footer p + p {
   scrollbar-gutter: stable;
 }
 
+dialog[open],
+dialog.modal[open] {
+  display: block !important;
+  z-index: 10000;
+}
+
 dialog.modal {
   position: fixed;
   inset: 0;
@@ -2712,10 +3011,14 @@ dialog.modal.admin-shell {
   max-width: min(var(--admin-width), calc(100vw - var(--modal-inset)));
   height: min(88vh, 88dvh);
   max-height: min(88vh, 88dvh);
-  display: flex;
   flex-direction: column;
   overflow: hidden;
   padding: 20px 24px 16px;
+}
+
+dialog.modal.admin-shell[open] {
+  display: flex !important;
+  z-index: 10000;
 }
 
 #adminAppHost {
@@ -3314,6 +3617,32 @@ dialog.modal.admin-shell > .modal-close {
   background: #6a4540;
 }
 
+[data-theme="dark"] .status-table tr.is-scheduled-live th,
+[data-theme="dark"] .status-table tr.is-scheduled-live td,
+[data-theme="dark"] .scheduler-grid .scheduler-row-live .ag-cell {
+  border-top-color: #e8c56a;
+  border-bottom-color: #e8c56a;
+}
+
+[data-theme="dark"] .status-table tr.is-scheduled-live th:first-child,
+[data-theme="dark"] .scheduler-grid .scheduler-row-live .ag-cell:first-child {
+  border-left-color: #e8c56a;
+}
+
+[data-theme="dark"] .status-table tr.is-scheduled-live td:last-child,
+[data-theme="dark"] .scheduler-grid .scheduler-row-live .ag-cell:last-child {
+  border-right-color: #e8c56a;
+}
+
+[data-theme="dark"] .session-status.is-live {
+  color: #e8c56a;
+}
+
+[data-theme="dark"] .live-countdown {
+  border-color: #e8c56a;
+  background: color-mix(in srgb, #e8c56a 16%, transparent);
+}
+
 [data-theme="dark"] .pcs-glance thead th:nth-child(n) {
   background: #2c3038;
   color: #f3f0ea;
@@ -3332,6 +3661,7 @@ dialog.modal.admin-shell > .modal-close {
 [data-theme="dark"] .scheduler,
 [data-theme="dark"] .status-table-wrap,
 [data-theme="dark"] .grid-context-menu,
+[data-theme="dark"] .grid-context-submenu-list,
 [data-theme="dark"] .choice,
 [data-theme="dark"] pre,
 [data-theme="dark"] .email-list,
@@ -3384,7 +3714,8 @@ dialog.modal.admin-shell > .modal-close {
   background: rgba(88, 168, 142, 0.28);
 }
 
-[data-theme="dark"] .grid-context-menu button {
+[data-theme="dark"] .grid-context-menu button,
+[data-theme="dark"] .grid-context-submenu-list button {
   color: var(--ink);
 }
 
@@ -3395,6 +3726,10 @@ dialog.modal.admin-shell > .modal-close {
 
 [data-theme="dark"] .grid-avatar.has-note::after {
   box-shadow: 0 0 0 2px var(--parchment-deep);
+}
+
+[data-theme="dark"] .grid-avatar.is-gm {
+  border-color: var(--gold);
 }
 
 [data-theme="dark"] .scheduler-grid {
@@ -3499,6 +3834,54 @@ dialog.modal.admin-shell > .modal-close {
 
 [data-layout="phone"] main {
   overflow: auto;
+}
+
+[data-layout="phone"] .hero {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+[data-layout="phone"] .hero-copy {
+  flex: 1 1 auto;
+}
+
+[data-layout="phone"] .hero-aside {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
+[data-layout="phone"] .hero .button {
+  align-self: stretch;
+  margin-top: 0;
+}
+
+[data-layout="phone"] .live-countdown {
+  flex: 1 1 12rem;
+  min-width: min(100%, 12rem);
+}
+
+[data-layout="phone"] #schedule-add-row .add-row {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid rgba(31, 79, 67, 0.14);
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+[data-layout="phone"] #schedule-add-row .add-row .form-note {
+  grid-column: 1 / -1;
+}
+
+[data-layout="phone"] #times.band {
+  display: none;
+}
+
+[data-layout="phone"] #scheduler {
+  overflow: visible;
 }
 
 [data-layout="phone"] .desktop-signup-copy {

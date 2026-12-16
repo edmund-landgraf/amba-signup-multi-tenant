@@ -6,6 +6,8 @@ import {
   collectTokenPreferences,
   tokenIndexFor
 } from "./lib/token-colors.mjs";
+import { resolveSessionEmail, strippedSessionUrl } from "./lib/session-email.mjs";
+import { wgUrlsClipboardText } from "./lib/wg-urls.mjs";
 
 let appState = {
   session: null,
@@ -16,7 +18,7 @@ let appState = {
   wgExports: null
 };
 
-let currentEmail = readStored("ambaEmail");
+let currentEmail = "";
 let tokenMap = Object.create(null);
 const isQuestionnairePage = location.pathname.endsWith("/questionnaire.html");
 
@@ -107,6 +109,52 @@ function clearStored(key) {
   if (key === "ambaAdminToken") {
     document.cookie = `${key}=; Path=/; Max-Age=0; SameSite=Lax`;
   }
+}
+
+currentEmail = resolveSessionEmail(readStored("ambaEmail"), location.search);
+if (currentEmail) writeStored("ambaEmail", currentEmail);
+
+// Wait for DOMContentLoaded so other modules (the scheduler bundle) have already
+// read ?email= before it disappears. replaceState keeps it out of history too.
+document.addEventListener("DOMContentLoaded", () => {
+  const cleaned = strippedSessionUrl(location.href);
+  if (cleaned) history.replaceState(history.state, "", cleaned);
+});
+
+function askDiscordUsername() {
+  const dialog = document.querySelector("#discordNudgeModal");
+  const form = document.querySelector("#discordNudgeForm");
+  const input = document.querySelector("#discordNudgeInput");
+  const skip = document.querySelector("#discordNudgeSkip");
+  if (!dialog || !form || !input || !skip) return Promise.resolve("");
+  input.value = "";
+  return new Promise((resolve) => {
+    function finish(value) {
+      form.removeEventListener("submit", onSubmit);
+      skip.removeEventListener("click", onSkip);
+      dialog.removeEventListener("cancel", onSkip);
+      if (dialog.open) dialog.close();
+      resolve(String(value || "").trim());
+    }
+    function onSubmit(event) {
+      event.preventDefault();
+      finish(input.value);
+    }
+    function onSkip(event) {
+      event?.preventDefault?.();
+      finish("");
+    }
+    form.addEventListener("submit", onSubmit);
+    skip.addEventListener("click", onSkip);
+    dialog.addEventListener("cancel", onSkip);
+    try {
+      if (!dialog.open) dialog.showModal();
+    } catch {
+      resolve("");
+      return;
+    }
+    input.focus({ preventScroll: true });
+  });
 }
 
 function askConfirm(message, { title = "Overwrite?", ok = "Overwrite", danger = false } = {}) {
@@ -293,6 +341,11 @@ function wireEvents() {
     setProfileTokenColor(button.dataset.tokenValue);
   });
   settingsForm?.addEventListener("submit", saveSettings);
+  settingsForm?.querySelector('input[name="discordUserId"]')?.addEventListener("input", (event) => {
+    const field = event.target;
+    const next = String(field.value || "").replace(/\D/g, "");
+    if (field.value !== next) field.value = next;
+  });
   document.querySelector("#settingsDownloadExport")?.addEventListener("click", async () => {
     const note = document.querySelector("#settingsBackupNote");
     if (!appState.user?.email) {
@@ -355,9 +408,17 @@ function wireEvents() {
   settingsModal?.querySelectorAll(".settings-tab").forEach((button) => {
     button.addEventListener("click", () => showSettingsTab(button.dataset.settingsTab));
   });
-  loginForm?.addEventListener("submit", login);
-  joinTest?.addEventListener("click", joinTheTest);
-  openAdmin?.addEventListener("click", openAdminModal);
+  document.querySelector("#loginForm")?.addEventListener("submit", login);
+  document.querySelector("#rollHandles")?.addEventListener("click", rollHandleOptions);
+  document.querySelector("#handleSource")?.addEventListener("change", () => {
+    const fieldset = document.querySelector("#handleChoices");
+    if (fieldset && !fieldset.hidden) rollHandleOptions();
+  });
+  window.__ambaJoinBound = true;
+  window.addEventListener("amba-join-in", joinTheTest);
+  window.addEventListener("amba-open-admin", () => {
+    openAdminModal();
+  });
   closeAdmin?.addEventListener("click", () => {
     adminModal?.close();
     resetAdminModal();
@@ -410,6 +471,25 @@ function wireEvents() {
   });
 
   deleteAccount?.addEventListener("click", deleteProfile);
+  document.querySelector("#rerollHandle")?.addEventListener("click", startRerollHandle);
+  document.querySelector("#rerollHandleAgain")?.addEventListener("click", () => {
+    rollRerollHandleOptions().catch((error) => {
+      const note = document.querySelector("#rerollHandleNote");
+      if (note) note.textContent = error.message || "Could not roll new handles.";
+    });
+  });
+  document.querySelector("#rerollHandleForm")?.addEventListener("submit", submitRerollHandle);
+  document.querySelector("#rerollHandleForm")?.addEventListener("change", (event) => {
+    if (event.target?.name === "rerollHandleSource") {
+      rollRerollHandleOptions().catch(() => {});
+    }
+  });
+  document.querySelector("#closeRerollHandle")?.addEventListener("click", closeRerollHandleModal);
+  document.querySelector("#rerollHandleModal")?.addEventListener("click", (event) => {
+    if (event.target?.id === "rerollHandleModal") closeRerollHandleModal();
+  });
+  window.addEventListener("resize", placeSettingsMenu);
+  window.addEventListener("scroll", placeSettingsMenu, true);
   document.addEventListener("click", (event) => {
     const accountButton = document.querySelector("#accountButton");
     const settingsMenu = document.querySelector("#settingsMenu");
@@ -451,6 +531,7 @@ function wireEvents() {
   });
   wireWgDrop();
   wireWgSheets();
+  wireCopyWgUrls();
   wirePcContextMenu();
   window.addEventListener("amba-token-map", (event) => {
     refreshTokenColors(event.detail);
@@ -473,6 +554,7 @@ function loadScriptOnce(src) {
 }
 
 function resetAdminModal() {
+  const adminModal = document.querySelector("#adminModal");
   if (!adminModal) return;
   adminModal.classList.remove("admin-shell");
   adminModal.classList.add("small-modal");
@@ -482,12 +564,19 @@ function resetAdminModal() {
 }
 
 async function openAdminModal() {
+  const adminModal = document.querySelector("#adminModal");
   if (!adminModal) return;
   resetAdminModal();
-  const input = adminForm?.querySelector('input[name="password"]');
+  const input = document.querySelector("#adminForm")?.querySelector('input[name="password"]');
+  const adminNote = document.querySelector("#adminNote");
   if (adminNote) adminNote.textContent = "";
   if (input) input.value = "";
-  adminModal.showModal();
+    try {
+      if (!adminModal.open && typeof adminModal.showModal === "function") adminModal.showModal();
+      else if (!adminModal.open) adminModal.setAttribute("open", "");
+    } catch {
+      adminModal.setAttribute("open", "");
+    }
   if (await restoreAdminSession()) return;
   input?.focus();
 }
@@ -563,7 +652,7 @@ let pendingTimesScroll = false;
 
 function scrollToTimes() {
   pendingTimesScroll = false;
-  document.querySelector("#times")?.scrollIntoView({ behavior: "smooth" });
+  document.querySelector("#mark-times")?.scrollIntoView({ behavior: "smooth" });
 }
 
 function joinTheTest() {
@@ -572,6 +661,8 @@ function joinTheTest() {
     openLoginModal();
     return;
   }
+  const login = document.querySelector("#loginModal");
+  if (login?.open) login.close();
   if (!appState.user.timezone) {
     pendingTimesScroll = true;
     openTimezoneModal();
@@ -607,21 +698,87 @@ async function saveIdentity(event) {
   }
 }
 
+function escapeHandleLabel(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/"/g, "&quot;");
+}
+
+function showHandleChoices(handles) {
+  const fieldset = document.querySelector("#handleChoices");
+  const list = document.querySelector("#handleChoiceList");
+  const roll = document.querySelector("#rollHandles");
+  const submit = document.querySelector("#loginSubmit");
+  const note = document.querySelector("#loginNote");
+  const emailInput = document.querySelector("#loginForm")?.querySelector('input[name="email"]');
+  if (emailInput) emailInput.readOnly = true;
+  if (fieldset) fieldset.hidden = false;
+  if (roll) roll.hidden = false;
+  if (submit) submit.textContent = "Use this handle";
+  if (note) note.textContent = "Pick one public handle. Discord is optional, but it helps us find you. Roll again for four new names.";
+  if (!list) return;
+  const options = (handles || []).filter(Boolean).slice(0, 4);
+  list.innerHTML = options.map((handle, index) => {
+    const safe = escapeHandleLabel(handle);
+    return `<label><input type="radio" name="handle" value="${safe}"${index === 0 ? " checked" : ""}> ${safe}</label>`;
+  }).join("");
+}
+
+function resetLoginHandlePicker() {
+  const fieldset = document.querySelector("#handleChoices");
+  const list = document.querySelector("#handleChoiceList");
+  const roll = document.querySelector("#rollHandles");
+  const submit = document.querySelector("#loginSubmit");
+  const note = document.querySelector("#loginNote");
+  const emailInput = document.querySelector("#loginForm")?.querySelector('input[name="email"]');
+  const discordInput = document.querySelector("#loginDiscord");
+  if (emailInput) emailInput.readOnly = false;
+  if (fieldset) fieldset.hidden = true;
+  if (list) list.innerHTML = "";
+  if (discordInput) discordInput.value = "";
+  if (roll) roll.hidden = true;
+  if (submit) submit.textContent = "Get my handle";
+  if (note) note.textContent = "Your public identity is the generated handle, not your email.";
+}
+
+async function rollHandleOptions() {
+  const source = document.querySelector("#loginForm")?.querySelector('input[name="handleSource"]:checked')?.value || "list";
+  const result = await api(`/api/handle-options?source=${encodeURIComponent(source)}`);
+  showHandleChoices(result.handles);
+}
+
 async function login(event) {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(loginForm).entries());
-  const result = await api("/api/login", { method: "POST", body: data });
-  currentEmail = result.user.email;
-  writeStored("ambaEmail", currentEmail);
-  closeLoginModal();
-  await loadState();
-  if (isQuestionnairePage) return;
-  if (!appState.user?.timezone) {
-    pendingTimesScroll = true;
-    openTimezoneModal();
-    return;
+  const form = event.currentTarget || document.querySelector("#loginForm");
+  if (!form) return;
+  const note = document.querySelector("#loginNote");
+  const data = Object.fromEntries(new FormData(form).entries());
+  try {
+    const pickingHandle = Boolean(String(data.handle || "").trim());
+    if (pickingHandle && !String(data.discord || "").trim()) {
+      const extra = await askDiscordUsername();
+      if (extra) data.discord = extra;
+    }
+    const result = await api("/api/login", { method: "POST", body: data });
+    if (result.needsHandle) {
+      showHandleChoices(result.handles);
+      return;
+    }
+    currentEmail = result.user.email;
+    writeStored("ambaEmail", currentEmail);
+    closeLoginModal();
+    await loadState();
+    if (isQuestionnairePage) return;
+    if (!appState.user?.timezone) {
+      pendingTimesScroll = true;
+      openTimezoneModal();
+      return;
+    }
+    if (pendingTimesScroll) scrollToTimes();
+  } catch (error) {
+    if (note) note.textContent = error.message || "Could not log in.";
   }
-  if (pendingTimesScroll) scrollToTimes();
 }
 
 async function logout() {
@@ -645,6 +802,102 @@ async function saveFeedback(event) {
   });
   feedbackForm.reset();
   feedbackNote.textContent = "Note saved.";
+}
+
+function showRerollHandleChoices(handles) {
+  const list = document.querySelector("#rerollHandleChoiceList");
+  if (!list) return;
+  const options = (handles || []).filter(Boolean).slice(0, 4);
+  list.innerHTML = options.map((handle, index) => {
+    const safe = escapeHandleLabel(handle);
+    return `<label><input type="radio" name="rerollHandle" value="${safe}"${index === 0 ? " checked" : ""}> ${safe}</label>`;
+  }).join("");
+}
+
+async function rollRerollHandleOptions() {
+  const source = document.querySelector("#rerollHandleForm")?.querySelector('input[name="rerollHandleSource"]:checked')?.value || "list";
+  const email = appState.user?.email || "";
+  const query = new URLSearchParams({ source });
+  if (email) query.set("email", email);
+  const result = await api(`/api/handle-options?${query}`);
+  showRerollHandleChoices(result.handles);
+}
+
+function closeRerollHandleModal() {
+  const modal = document.querySelector("#rerollHandleModal");
+  const list = document.querySelector("#rerollHandleChoiceList");
+  const note = document.querySelector("#rerollHandleNote");
+  if (list) list.innerHTML = "";
+  if (note) note.textContent = "";
+  if (modal?.open) modal.close();
+}
+
+async function startRerollHandle() {
+  const note = document.querySelector("#settingsHandleNote");
+  const oldHandle = appState.user?.handle || "";
+  if (!appState.user?.email || !oldHandle) {
+    if (note) note.textContent = "Log in to reroll your handle.";
+    return;
+  }
+  const ok = await askConfirm(
+    `Switch your public handle? Your current handle is ${oldHandle}. Next you can roll new names until you like one.`,
+    { title: "Reroll handle?", ok: "Pick a new handle" }
+  );
+  if (!ok) return;
+  const oldLabel = document.querySelector("#rerollOldHandle");
+  if (oldLabel) oldLabel.textContent = oldHandle;
+  if (note) note.textContent = "";
+  const modal = document.querySelector("#rerollHandleModal");
+  try {
+    await rollRerollHandleOptions();
+    if (modal && !modal.open) modal.showModal();
+  } catch (error) {
+    if (note) note.textContent = error.message || "Could not roll new handles.";
+  }
+}
+
+async function submitRerollHandle(event) {
+  event.preventDefault();
+  const form = event.currentTarget || document.querySelector("#rerollHandleForm");
+  const note = document.querySelector("#rerollHandleNote");
+  const oldHandle = appState.user?.handle || "";
+  const data = Object.fromEntries(new FormData(form).entries());
+  const nextHandle = String(data.rerollHandle || "").trim();
+  if (!nextHandle) {
+    if (note) note.textContent = "Pick a handle first.";
+    return;
+  }
+  const confirmed = await askConfirm(
+    `Switch from ${oldHandle} to ${nextHandle}? This is the name other people will see on this signup sheet.`,
+    { title: "Use this handle?", ok: "Switch handle" }
+  );
+  if (!confirmed) return;
+  try {
+    const result = await api("/api/signup", {
+      method: "POST",
+      body: {
+        email: appState.user.email,
+        handle: nextHandle,
+        handleSource: data.rerollHandleSource,
+        discord: appState.user.discord,
+        discordUserId: appState.user.discordUserId,
+        redditUserId: appState.user.redditUserId,
+        preferredComm: appState.user.preferredComm,
+        tokenColor: appState.user.tokenColor,
+        timezone: appState.user.timezone,
+        characterStatus: appState.user.characterStatus
+      }
+    });
+    appState.user = result.user;
+    closeRerollHandleModal();
+    const settingsNote = document.querySelector("#settingsHandleNote");
+    if (settingsNote) settingsNote.textContent = `Handle switched from ${oldHandle} to ${result.user.handle}.`;
+    const current = document.querySelector("#settingsCurrentHandle");
+    if (current) current.textContent = result.user.handle || "—";
+    await loadState();
+  } catch (error) {
+    if (note) note.textContent = error.message || "Could not switch handle.";
+  }
 }
 
 async function deleteProfile() {
@@ -712,12 +965,21 @@ function syncIdentity() {
 }
 
 function openLoginModal() {
+  const loginModal = document.querySelector("#loginModal");
   if (!loginModal) return;
-  loginModal.showModal();
-  loginModal.querySelector("input")?.focus({ preventScroll: true });
+  resetLoginHandlePicker();
+  try {
+    if (!loginModal.open) loginModal.showModal();
+  } catch {
+    /* already open */
+  }
+  const emailInput = loginModal.querySelector('input[name="email"]');
+  if (emailInput && !emailInput.value && currentEmail) emailInput.value = currentEmail;
+  emailInput?.focus({ preventScroll: true });
 }
 
 function closeLoginModal() {
+  resetLoginHandlePicker();
   if (loginModal?.open) loginModal.close();
 }
 
@@ -851,6 +1113,10 @@ function openSettingsModal() {
   showSettingsTab("general");
   const deleteNote = document.querySelector("#settingsDeleteNote");
   if (deleteNote) deleteNote.textContent = "";
+  const handleNote = document.querySelector("#settingsHandleNote");
+  if (handleNote) handleNote.textContent = "";
+  const currentHandle = document.querySelector("#settingsCurrentHandle");
+  if (currentHandle) currentHandle.textContent = appState.user.handle || "—";
   if (settingsForm) {
     const emailField = settingsForm.querySelector('input[name="email"]');
     if (emailField) emailField.value = appState.user.email || "";
@@ -881,7 +1147,7 @@ async function saveSettings(event) {
       timezone: appState.user.timezone,
       discord: appState.user.discord,
       characterStatus: appState.user.characterStatus,
-      discordUserId: data.discordUserId,
+      discordUserId: String(data.discordUserId || "").replace(/\D/g, ""),
       redditUserId: data.redditUserId,
       preferredComm: data.preferredComm
     }
@@ -932,12 +1198,23 @@ function partySlotCounts(session = appState.session) {
   return { maxPartyPcs: max, playPartyPcs: play, maxPcsPerPlayer: perPlayer };
 }
 
+function placeSettingsMenu() {
+  const settingsMenu = document.querySelector("#settingsMenu");
+  const accountButton = document.querySelector("#accountButton");
+  if (!settingsMenu || !accountButton || settingsMenu.hidden) return;
+  const box = accountButton.getBoundingClientRect();
+  settingsMenu.style.top = `${Math.round(box.bottom + 8)}px`;
+  settingsMenu.style.right = `${Math.round(Math.max(8, window.innerWidth - box.right))}px`;
+  settingsMenu.style.left = "auto";
+}
+
 function toggleSettingsMenu() {
   const settingsMenu = document.querySelector("#settingsMenu");
   const accountButton = document.querySelector("#accountButton");
   if (!settingsMenu || !accountButton) return;
   settingsMenu.hidden = !settingsMenu.hidden;
   accountButton.setAttribute("aria-expanded", String(!settingsMenu.hidden));
+  placeSettingsMenu();
 }
 
 function closeSettingsMenu() {
@@ -986,6 +1263,8 @@ function renderPcs() {
   }
   if (empty) empty.hidden = pcs.length > 0;
   if (wrap) wrap.hidden = pcs.length === 0;
+  const copyBtn = document.querySelector("#copyWgUrls");
+  if (copyBtn) copyBtn.disabled = !wgUrlsClipboardText(pcs);
   for (const body of bodies) {
     body.replaceChildren();
     if (!pcs.length && body.id === "signupPcsBody") {
@@ -1017,6 +1296,10 @@ function ownsPc(pc) {
   return Boolean(user.handle && pc?.handle && user.handle === pc.handle);
 }
 
+function canRemovePartyPc(pc) {
+  return ownsPc(pc) || Boolean(appState.session?.gmIsMe);
+}
+
 function closePcContextMenu() {
   const menu = document.querySelector("#pcContextMenu");
   if (menu) menu.hidden = true;
@@ -1040,6 +1323,7 @@ function wirePcContextMenu() {
     event.stopPropagation();
     const url = menu.dataset.url || "";
     const privateExportName = menu.dataset.privateExportName || "";
+    const handle = menu.dataset.handle || "";
     const name = menu.dataset.name || "this PC";
     const action = menu.dataset.action || "remove";
     closePcContextMenu();
@@ -1056,7 +1340,7 @@ function wirePcContextMenu() {
           ok: "Remove"
         }
       );
-      if (ok) await excludePartyPc({ url, privateExportName });
+      if (ok) await excludePartyPc({ url, privateExportName, handle });
     }, 0);
   });
   menu.append(item);
@@ -1077,6 +1361,7 @@ function openPcContextMenu(event, pc, action = "remove") {
   const item = menu.querySelector("button");
   menu.dataset.url = pc.url || "";
   menu.dataset.privateExportName = pc.privateExportName || "";
+  menu.dataset.handle = pc.handle || "";
   menu.dataset.name = pc.name || `Sheet ${pc.id || ""}`.trim() || "this PC";
   menu.dataset.action = action;
   if (item) item.textContent = action === "add" ? "Add to party" : "Remove";
@@ -1087,7 +1372,7 @@ function openPcContextMenu(event, pc, action = "remove") {
 
 function pcRow(pc, { canRemove = false } = {}) {
   const tr = document.createElement("tr");
-  if (canRemove && ownsPc(pc)) {
+  if (canRemove && canRemovePartyPc(pc)) {
     tr.classList.add("pc-owned");
     tr.addEventListener("contextmenu", (event) => openPcContextMenu(event, pc, "remove"));
   }
@@ -1259,6 +1544,29 @@ function wireWgSheets() {
   cancel?.addEventListener("click", cancelEditWgSheet);
 }
 
+function wireCopyWgUrls() {
+  const button = document.querySelector("#copyWgUrls");
+  if (!button) return;
+  button.addEventListener("click", copyWgUrls);
+}
+
+async function copyWgUrls() {
+  const note = document.querySelector("#copyWgUrlsNote");
+  const slots = partySlotCounts();
+  const text = wgUrlsClipboardText((appState.pcs || []).slice(0, slots.maxPartyPcs));
+  if (!text) {
+    if (note) note.textContent = "No public WG sheet URLs in the party list.";
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    const count = text.split("\r\n").length;
+    if (note) note.textContent = `Copied ${count} WG URL${count === 1 ? "" : "s"} (one per line).`;
+  } catch {
+    if (note) note.textContent = "Could not copy. Select the URLs another way.";
+  }
+}
+
 async function saveWgSheet(event) {
   event.preventDefault();
   const note = document.querySelector("#wgSheetNote");
@@ -1336,6 +1644,7 @@ async function excludePartyPc(pc) {
   });
   if (pc.url) params.set("url", pc.url);
   if (pc.privateExportName) params.set("privateExportName", pc.privateExportName);
+  if (pc.handle) params.set("handle", pc.handle);
   try {
     const result = await api(
       `/api/party-pcs?${params.toString()}`,

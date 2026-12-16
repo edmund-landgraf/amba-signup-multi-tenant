@@ -1,24 +1,25 @@
+.git-safeconfig
 .env
 .env.*
 !.env.example
 node_modules/
 dist/
 coverage/
-data/runtime/
-data/uploads/
 npm-debug.log*
 *.local
 .DS_Store
 Thumbs.db
 
+# Local control-plane and provisioned site state
+data/
+data/runtime/
+data/uploads/
+data/wg-exports/
+data/wg-exports-index.json
 data/signup-sites/
-
-# Local control-plane and provisioned site state
-data/
 signup-sites/
 
-
-# Local control-plane and provisioned site state
-data/
-signup-sites/
-
+grid/scheduler.js
+grid/scheduler.css
+grid/backup-grid.js
+grid/backup-grid.css

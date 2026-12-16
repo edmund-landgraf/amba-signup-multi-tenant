@@ -14,6 +14,8 @@ import {
   overflowTokenStyle,
   tokenIndexFor
 } from "../lib/token-colors.mjs";
+import { resolveSessionEmail } from "../lib/session-email.mjs";
+import { countdownParts, formatCountdown, pickNextLiveStart } from "../lib/live-countdown.mjs";
 
 const PLAYER_HOOK_PARCHMENT_KEY = "amba-player-hook-parchment";
 
@@ -153,7 +155,13 @@ function isPhoneLayout() {
 }
 
 function avatarClass(person) {
-  return `grid-avatar${person.mine ? " mine" : ""}${String(person.note || "").trim() ? " has-note" : ""}`;
+  return `grid-avatar${person.mine ? " mine" : ""}${person.gm ? " is-gm" : ""}${String(person.note || "").trim() ? " has-note" : ""}`;
+}
+
+function handleTitle(person) {
+  const handle = String(person?.handle || "").trim();
+  if (!handle) return "";
+  return person.gm ? `${handle} (GM)` : handle;
 }
 
 function tokenAvatarProps(tokenMap, handle) {
@@ -178,7 +186,7 @@ function VoteCell({ people, tokenMap, row, onTokenMenu }) {
         <span
           className={avatarClass(person)}
           key={person.handle}
-          title={person.handle || ""}
+          title={handleTitle(person)}
           {...tokenAvatarProps(tokenMap, person.handle)}
           onContextMenu={(event) => stopTokenMenu(event, row, person, onTokenMenu)}
         >
@@ -189,12 +197,46 @@ function VoteCell({ people, tokenMap, row, onTokenMenu }) {
   );
 }
 
-function SessionLabel({ slot, statusLabel }) {
+function SessionLabel({ slot, statusLabel, scheduledToPlay }) {
   return (
     <span className="session-cell">
       <span className="session-when">{slot}</span>
-      {statusLabel ? <span className="session-status">{statusLabel}</span> : null}
+      {statusLabel ? (
+        <span className={scheduledToPlay ? "session-status is-live" : "session-status"}>
+          {statusLabel}
+        </span>
+      ) : null}
     </span>
+  );
+}
+
+function LiveSessionCountdown({ rows }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const startMs = pickNextLiveStart(rows, now);
+  if (startMs == null) return null;
+  const remainingMs = startMs - now;
+  const remaining = formatCountdown(remainingMs);
+  const lines = countdownParts(remainingMs);
+  const compact = isPhoneLayout();
+  return (
+    <div className={`live-countdown${compact ? " is-compact" : ""}`} role="timer" aria-label={`Live session in ${remaining}`}>
+      <p className="live-countdown-kicker">Live in</p>
+      {compact ? (
+        <p className="live-countdown-line"><strong>{remaining}</strong></p>
+      ) : (
+        <ul>
+          {lines.map((line, index) => (
+            <li key={index}>
+              <strong>{line}</strong>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -213,6 +255,7 @@ function rowMenuFromEvent(event, row) {
     timeId: row.id,
     createdByMe: row.createdByMe,
     signupsDisabled: row.signupsDisabled,
+    liveOverride: Boolean(row.liveOverride),
     mineNote: row.mineNote || "",
     date: row.date,
     time: row.time,
@@ -329,7 +372,7 @@ function GlanceVoteCell({ people, status, row, onActivate, tokenMap, selfHandle,
           <span
             className={avatarClass(person)}
             key={person.handle}
-            title={person.handle || ""}
+            title={handleTitle(person)}
             {...tokenAvatarProps(tokenMap, person.handle)}
             onContextMenu={(event) => stopTokenMenu(event, row, person, onTokenMenu)}
           >
@@ -339,7 +382,7 @@ function GlanceVoteCell({ people, status, row, onActivate, tokenMap, selfHandle,
         {mine ? (
           <span
             className={avatarClass(mine)}
-            title={mine.handle || ""}
+            title={handleTitle(mine)}
             {...tokenAvatarProps(tokenMap, mine.handle)}
             onContextMenu={(event) => stopTokenMenu(event, row, mine, onTokenMenu)}
           >
@@ -381,6 +424,10 @@ function slotIsPast(row) {
   return Boolean(start && start.getTime() <= Date.now());
 }
 
+function isArchiveSlot(row) {
+  return Boolean(row?.signupsDisabled) || slotIsPast(row);
+}
+
 const WANDERERS_GUIDE_NEW_UI_URL = "https://wgui.wandersguide.site/";
 
 function eventTitle(row) {
@@ -392,10 +439,37 @@ function signupSiteUrl() {
   return `${window.location.origin}/`;
 }
 
+function flowCalendarText(text) {
+  const lines = String(text || "").replace(/\r\n/g, "\n").split("\n").map((line) => line.trim());
+  const paragraphs = [];
+  let current = [];
+
+  function flush() {
+    const para = current.join(" ").replace(/[ \t]{2,}/g, " ").trim();
+    if (para) paragraphs.push(para);
+    current = [];
+  }
+
+  for (const line of lines) {
+    if (!line) {
+      flush();
+      continue;
+    }
+    const prev = current[current.length - 1] || "";
+    const prevIsTitle = current.length === 1 && prev.length < 80 && !/[.!?]"?$/.test(prev);
+    const lineStartsSentence = /^["“]?[A-Z]/.test(line) && line.length > 40;
+    if (prevIsTitle && lineStartsSentence) flush();
+    current.push(line);
+    if (line.length < 55 && /[.!?]"?$/.test(line)) flush();
+  }
+  flush();
+  return paragraphs.join("\n\n");
+}
+
 function eventDetails(row) {
   return [
     row.slot,
-    row.playerHookText,
+    flowCalendarText(row.playerHookText),
     row.syndicationUrl ? `Player packet: ${row.syndicationUrl}` : "",
     `Signup: ${signupSiteUrl()}`,
     row.discordInvite ? `Discord: ${row.discordInvite}` : "",
@@ -446,7 +520,13 @@ function downloadIcal(row) {
 }
 
 function TimeGrid() {
-  const [email, setEmail] = useState(() => localStorage.getItem("ambaEmail") || sessionStorage.getItem("ambaEmail") || "");
+  const [email, setEmail] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return resolveSessionEmail(
+      localStorage.getItem("ambaEmail") || sessionStorage.getItem("ambaEmail") || "",
+      window.location.search
+    );
+  });
   const [userZone, setUserZone] = useState("");
   const [rows, setRows] = useState([]);
   const [draft, setDraft] = useState({ date: "", time: "19:00", lengthMinutes: "120" });
@@ -462,7 +542,9 @@ function TimeGrid() {
   const [toast, setToast] = useState("");
   const [tokenMap, setTokenMap] = useState(() => Object.create(null));
   const [selfHandle, setSelfHandle] = useState("");
-  const lastNoteRef = useRef("");
+  const [gmIsMe, setGmIsMe] = useState(false);
+  const [gmCandidates, setGmCandidates] = useState([]);
+  const [gmSubmenu, setGmSubmenu] = useState(false);
   const phoneLayout = isPhoneLayout();
   const [narrowHook, setNarrowHook] = useState(() =>
     phoneLayout
@@ -475,7 +557,9 @@ function TimeGrid() {
     typeof window === "undefined" ? true : readHookParchment()
   );
   const [siteTheme, setSiteTheme] = useState(siteThemeName);
+  const [gridView, setGridView] = useState("current");
   const toastTimer = useRef(null);
+  const loadGen = useRef(0);
 
   function showToast(message) {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -484,7 +568,9 @@ function TimeGrid() {
   }
 
   const load = useCallback(async (nextEmail = email, nextZone = userZone) => {
+    const gen = ++loadGen.current;
     const state = await api(`/api/state${nextEmail ? `?email=${encodeURIComponent(nextEmail)}` : ""}`);
+    if (gen !== loadGen.current) return;
     const zone = nextZone || state.user?.timezone || "";
     setUserZone(zone);
     const sessionTitle = state.session?.title || "AMBA session";
@@ -517,6 +603,8 @@ function TimeGrid() {
       selfTokenColor: state.user?.tokenColor
     }));
     setSelfHandle(state.user?.handle || "");
+    setGmIsMe(Boolean(state.session?.gmIsMe));
+    setGmCandidates(Array.isArray(state.session?.gmCandidates) ? state.session.gmCandidates : []);
     setTokenMap(nextMap);
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("amba-token-map", { detail: nextMap }));
@@ -529,11 +617,9 @@ function TimeGrid() {
       const slot = zone && instant
         ? [formatForUser(instant, zone), time.lengthMinutes ? `${time.lengthMinutes} min` : ""].filter(Boolean).join(" · ")
         : "Set your time zone to see this session";
-      const statusLabel = time.signupsDisabled
-        ? "Not enough players"
-        : time.scheduledToPlay
-          ? "Live, scheduled to play"
-          : "";
+      const statusLabel = time.scheduledToPlay
+        ? "Live, scheduled to play"
+        : "Not enough players";
       return {
         id: time.id,
         slot,
@@ -555,13 +641,11 @@ function TimeGrid() {
         mineNote: time.mineNote || people.find((person) => person.mine)?.note || "",
         createdByMe: Boolean(time.createdByMe),
         signupsDisabled: Boolean(time.signupsDisabled),
+        liveOverride: Boolean(time.liveOverride),
+        liveBlocked: Boolean(time.liveBlocked),
         scheduledToPlay: Boolean(time.scheduledToPlay)
       };
     }).sort((a, b) => (a.startIso || "").localeCompare(b.startIso || ""));
-    const latestMine = nextRows.findLast
-      ? nextRows.findLast((row) => String(row.mineNote || "").trim())
-      : [...nextRows].reverse().find((row) => String(row.mineNote || "").trim());
-    if (latestMine) lastNoteRef.current = String(latestMine.mineNote).trim();
     setRows(nextRows);
   }, [email, userZone]);
 
@@ -614,6 +698,7 @@ function TimeGrid() {
       if (event?.button && event.button !== 0) return;
       if (event?.target?.closest?.(".grid-context-menu")) return;
       setMenu(null);
+      setGmSubmenu(false);
     }
     function onKey(event) {
       if (event.key === "Escape") close();
@@ -701,11 +786,21 @@ function TimeGrid() {
     await load(email, userZone);
   }
 
-  function lastEditText(row, person) {
-    const here = String(person?.note || row?.mineNote || "").trim();
-    if (here) return here;
-    const fromRows = [...rows].reverse().find((item) => String(item.mineNote || "").trim());
-    return String(fromRows?.mineNote || lastNoteRef.current || "").trim();
+  async function transferGm(handle) {
+    if (!requireReady()) return;
+    setMenu(null);
+    setGmSubmenu(false);
+    try {
+      await api("/api/transfer-gm", { method: "POST", body: { email, handle } });
+      showToast(`${handle} is now the GM`);
+      await load(email, userZone);
+    } catch {
+      showToast("Could not transfer GM");
+    }
+  }
+
+  function noteForRow(row, person) {
+    return String(person?.note || row?.mineNote || "").trim();
   }
 
   function openViewNote(person) {
@@ -726,7 +821,7 @@ function TimeGrid() {
       mode: "edit",
       timeId,
       handle: person?.handle || selfHandle || "You",
-      text: lastEditText(row, person)
+      text: noteForRow(row, person)
     });
   }
 
@@ -736,7 +831,6 @@ function TimeGrid() {
     if (!noteDraft) return;
     if (!requireReady()) return;
     const voteNote = String(noteDraft.text || "").trim();
-    lastNoteRef.current = voteNote;
     setNoteDraft(null);
     showToast(voteNote ? "note saved" : "note cleared");
     await api("/api/slot", { method: "POST", body: { email, timeId: noteDraft.timeId, voteNote } });
@@ -779,8 +873,8 @@ function TimeGrid() {
       return {
         ...item,
         signupsDisabled: true,
-        scheduledToPlay: false,
-        statusLabel: "Not enough players"
+        scheduledToPlay: Boolean(item.liveOverride),
+        statusLabel: item.liveOverride ? "Live, scheduled to play" : "Not enough players"
       };
     }));
   }
@@ -791,7 +885,7 @@ function TimeGrid() {
       return {
         ...item,
         signupsDisabled: false,
-        statusLabel: item.scheduledToPlay ? "Live, scheduled to play" : ""
+        statusLabel: item.scheduledToPlay || item.liveOverride ? "Live, scheduled to play" : "Not enough players"
       };
     }));
   }
@@ -864,6 +958,41 @@ function TimeGrid() {
       await load(email, userZone);
     } catch (error) {
       showToast(error.message || "Could not reopen signups");
+      await load(email, userZone);
+    }
+  }
+
+  async function toggleLiveOverride(row) {
+    if (!requireReady()) return;
+    const timeId = row?.timeId || row?.id;
+    if (!timeId) return;
+    const current = rows.find((item) => item.id === timeId) || row;
+    const nextOn = !Boolean(current.liveOverride);
+    setMenu(null);
+    loadGen.current += 1;
+    setRows((items) => items.map((item) => {
+      if (item.id !== timeId) return item;
+      return {
+        ...item,
+        liveOverride: nextOn,
+        liveBlocked: false,
+        scheduledToPlay: nextOn,
+        statusLabel: nextOn ? "Live, scheduled to play" : "Not enough players"
+      };
+    }));
+    try {
+      await api("/api/times/live-override", {
+        method: "POST",
+        body: {
+          email,
+          timeId,
+          liveOverride: nextOn
+        }
+      });
+      showToast(nextOn ? "Live override on" : "Live override off");
+      await load(email, userZone);
+    } catch (error) {
+      showToast(error.message || "Could not update live override");
       await load(email, userZone);
     }
   }
@@ -944,7 +1073,11 @@ function TimeGrid() {
           className="session-cell-hit"
           onContextMenu={(event) => openRowMenu(event, params.data)}
         >
-          <SessionLabel slot={params.data?.slot} statusLabel={params.data?.statusLabel} />
+          <SessionLabel
+            slot={params.data?.slot}
+            statusLabel={params.data?.statusLabel}
+            scheduledToPlay={params.data?.scheduledToPlay}
+          />
         </span>
       ),
       comparator: (_a, _b, nodeA, nodeB) => {
@@ -959,6 +1092,7 @@ function TimeGrid() {
       field: "yes",
       flex: 1,
       minWidth: 140,
+      autoHeight: true,
       sortable: true,
       comparator: (a, b) => (a?.length || 0) - (b?.length || 0),
       cellRenderer: (params) => (
@@ -976,6 +1110,7 @@ function TimeGrid() {
       field: "maybe",
       flex: 1,
       minWidth: 140,
+      autoHeight: true,
       sortable: true,
       comparator: (a, b) => (a?.length || 0) - (b?.length || 0),
       cellRenderer: (params) => (
@@ -993,6 +1128,7 @@ function TimeGrid() {
       field: "no",
       flex: 1,
       minWidth: 140,
+      autoHeight: true,
       sortable: true,
       comparator: (a, b) => (a?.length || 0) - (b?.length || 0),
       cellRenderer: (params) => (
@@ -1006,7 +1142,18 @@ function TimeGrid() {
     }
   ], [openRowMenu, openTokenMenu, tokenMap]);
 
+  const visibleRows = useMemo(
+    () => rows.filter((row) => (gridView === "archive" ? isArchiveSlot(row) : !isArchiveSlot(row))),
+    [rows, gridView]
+  );
+  const emptyGridCopy = gridView === "archive"
+    ? "No past or closed sessions."
+    : "No recruiting sessions yet.";
+
   const statusMount = typeof document !== "undefined" ? document.querySelector("#schedule-status") : null;
+  const addRowMount = typeof document !== "undefined" ? document.querySelector("#schedule-add-row") : null;
+  const countdownMount = typeof document !== "undefined" ? document.querySelector("#live-countdown") : null;
+  const viewToggleMount = typeof document !== "undefined" ? document.querySelector("#schedule-view-toggle") : null;
   const hookMount = typeof document !== "undefined" ? document.querySelector("#player-hook") : null;
   const hookParchmentMount = typeof document !== "undefined" ? document.querySelector("#player-hook-parchment") : null;
   const hookBand = typeof document !== "undefined" ? document.querySelector("#player-hook-band") : null;
@@ -1054,16 +1201,23 @@ function TimeGrid() {
           </tr>
         </thead>
         <tbody>
-          {rows.length ? rows.map((row) => (
+          {visibleRows.length ? visibleRows.map((row) => (
             <tr
               key={row.id}
-              className={row.signupsDisabled ? "is-signups-disabled" : row.scheduledToPlay ? "is-scheduled-live" : ""}
+              className={[
+                row.signupsDisabled ? "is-signups-disabled" : "",
+                row.scheduledToPlay ? "is-scheduled-live" : ""
+              ].filter(Boolean).join(" ")}
             >
               <th
                 scope="row"
                 onContextMenu={(event) => openRowMenu(event, row)}
               >
-                <SessionLabel slot={row.slot} statusLabel={row.statusLabel} />
+                <SessionLabel
+                  slot={row.slot}
+                  statusLabel={row.statusLabel}
+                  scheduledToPlay={row.scheduledToPlay}
+                />
               </th>
               {phoneLayout ? VOTE_COLS.map((status) => (
                 <GlanceVoteCell
@@ -1086,7 +1240,7 @@ function TimeGrid() {
             </tr>
           )) : (
             <tr>
-              <td colSpan={4} className="status-table-empty">No session rows yet.</td>
+              <td colSpan={4} className="status-table-empty">{emptyGridCopy}</td>
             </tr>
           )}
         </tbody>
@@ -1100,6 +1254,29 @@ function TimeGrid() {
     !(narrowHook && !hookExpanded) && "is-expanded",
     hookParchment && "is-parchment"
   ].filter(Boolean).join(" ");
+  const viewToggle = (name) => (
+    <fieldset className="schedule-view-toggle" aria-label="Which session rows to show">
+      <legend>Show</legend>
+      <label>
+        <input
+          type="radio"
+          name={name}
+          checked={gridView === "current"}
+          onChange={() => setGridView("current")}
+        />
+        Current / Recruiting
+      </label>
+      <label>
+        <input
+          type="radio"
+          name={name}
+          checked={gridView === "archive"}
+          onChange={() => setGridView("archive")}
+        />
+        Past / Not enough players
+      </label>
+    </fieldset>
+  );
   const parchmentToggle = (
     <fieldset className="player-hook-parchment" aria-label="Player hook background">
       <legend>Background</legend>
@@ -1213,6 +1390,26 @@ function TimeGrid() {
       url: link.url
     }))
   ].filter(Boolean);
+  const addRowForm = (
+      <form id="mark-times" className="add-row" onSubmit={addRow}>
+        {phoneLayout && zoneNote ? <p className="form-note">{zoneNote}</p> : null}
+        <label>Date <input required type="date" value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} /></label>
+        <label>Time
+          <select required value={draft.time} onChange={(event) => setDraft({ ...draft, time: event.target.value })}>
+            {TIME_STEPS.map((value) => <option key={value} value={value}>{value}</option>)}
+          </select>
+        </label>
+        <label>Session length
+          <select required value={draft.lengthMinutes} onChange={(event) => setDraft({ ...draft, lengthMinutes: event.target.value })}>
+            <option value="60">60 minutes</option>
+            <option value="90">90 minutes</option>
+            <option value="120">120 minutes</option>
+            <option value="180">180 minutes</option>
+          </select>
+        </label>
+        <button className="button primary" type="submit">Add row</button>
+      </form>
+  );
   const readingBlock = readingItems.length ? (
     <>
       {readingItems.map((item) => {
@@ -1243,44 +1440,32 @@ function TimeGrid() {
   return (
     <section className="scheduler">
       {zoneNote ? <p className="form-note">{zoneNote}</p> : null}
+      {viewToggleMount ? createPortal(viewToggle("glanceScheduleView"), viewToggleMount) : null}
+      {countdownMount ? createPortal(<LiveSessionCountdown rows={rows} />, countdownMount) : null}
       {statusMount ? createPortal(statusGrid, statusMount) : statusGrid}
       {hookMount && hookBlock ? createPortal(hookBlock, hookMount) : hookBlock}
       {hookParchmentMount && hookBlock ? createPortal(parchmentToggle, hookParchmentMount) : null}
       {readingMount && readingBlock ? createPortal(readingBlock, readingMount) : readingBlock}
-      <form id="mark-times" className="add-row" onSubmit={addRow}>
-        <label>Date <input required type="date" value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} /></label>
-        <label>Time
-          <select required value={draft.time} onChange={(event) => setDraft({ ...draft, time: event.target.value })}>
-            {TIME_STEPS.map((value) => <option key={value} value={value}>{value}</option>)}
-          </select>
-        </label>
-        <label>Session length
-          <select required value={draft.lengthMinutes} onChange={(event) => setDraft({ ...draft, lengthMinutes: event.target.value })}>
-            <option value="60">60 minutes</option>
-            <option value="90">90 minutes</option>
-            <option value="120">120 minutes</option>
-            <option value="180">180 minutes</option>
-          </select>
-        </label>
-        <button className="button primary" type="submit">Add row</button>
-      </form>
+      {phoneLayout && addRowMount ? createPortal(addRowForm, addRowMount) : addRowForm}
+      {phoneLayout ? null : viewToggle("timesScheduleView")}
       {phoneLayout ? null : (
       <div className="ag-theme-quartz scheduler-grid" onContextMenu={(event) => event.preventDefault()}>
         <AgGridReact
           theme="legacy"
-          rowData={rows}
+          rowData={visibleRows}
           columnDefs={columnDefs}
           defaultColDef={{ resizable: true, sortable: true, autoHeight: false }}
           sortingOrder={["asc", "desc"]}
           rowHeight={72}
           headerHeight={48}
           animateRows
-          overlayNoRowsTemplate="Grid is empty. Add a row."
+          overlayNoRowsTemplate={emptyGridCopy}
           getRowId={(params) => params.data.id}
           getRowClass={(params) => {
-            if (params.data?.signupsDisabled) return "scheduler-row-disabled";
-            if (params.data?.scheduledToPlay) return "scheduler-row-live";
-            return "";
+            const classes = [];
+            if (params.data?.signupsDisabled) classes.push("scheduler-row-disabled");
+            if (params.data?.scheduledToPlay) classes.push("scheduler-row-live");
+            return classes.join(" ");
           }}
           onCellClicked={(event) => {
             if (event.event?.button && event.event.button !== 0) return;
@@ -1305,9 +1490,6 @@ function TimeGrid() {
       {menu ? createPortal(
         <div
           className="grid-context-backdrop"
-          onPointerDown={(event) => {
-            if (event.target === event.currentTarget) setMenu(null);
-          }}
           onContextMenu={(event) => event.preventDefault()}
         >
         <div
@@ -1319,7 +1501,8 @@ function TimeGrid() {
           onContextMenu={(event) => event.preventDefault()}
         >
             {menu.kind === "token" ? (
-              menu.person?.mine ? (
+              <>
+              {menu.person?.mine ? (
                 <button
                   type="button"
                   onClick={() => openNote(menu.row || menu, menu.person)}
@@ -1333,7 +1516,42 @@ function TimeGrid() {
                 >
                   View note
                 </button>
-              )
+              )}
+              {gmIsMe ? (
+                <div
+                  className="grid-context-submenu"
+                  onPointerEnter={() => setGmSubmenu(true)}
+                  onPointerLeave={() => setGmSubmenu(false)}
+                >
+                  <button
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={gmSubmenu}
+                    disabled={!gmCandidates.length}
+                    title={gmCandidates.length
+                      ? "Hand the GM role to another player"
+                      : "Nobody else has said yes to an upcoming session"}
+                    onClick={() => setGmSubmenu((open) => !open)}
+                  >
+                    Transfer GM
+                    <span aria-hidden="true">›</span>
+                  </button>
+                  {gmSubmenu && gmCandidates.length ? (
+                    <div className="grid-context-submenu-list" role="menu">
+                      {gmCandidates.map((handle) => (
+                        <button
+                          key={handle}
+                          type="button"
+                          onClick={() => transferGm(handle)}
+                        >
+                          {handle}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              </>
             ) : (
               <>
             <button
@@ -1355,6 +1573,20 @@ function TimeGrid() {
               }}
             >
               Save to iCal
+            </button>
+            <button
+              type="button"
+              aria-pressed={Boolean(menu.liveOverride || menu.row?.liveOverride)}
+              title={menu.liveOverride || menu.row?.liveOverride
+                ? "Return this row to automatic live status"
+                : "Force this row live even without enough players"}
+              onMouseDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                toggleLiveOverride(rows.find((item) => item.id === menu.timeId) || menu.row);
+              }}
+            >
+              {menu.liveOverride || menu.row?.liveOverride ? "Remove live override" : "Set live override"}
             </button>
             <button
               type="button"
